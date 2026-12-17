@@ -2,6 +2,7 @@
 import type { Battlefield } from '~/lib/game/battlefield'
 import type { Field } from '~/lib/game/field'
 import type { Side } from '~/lib/game/models'
+import type { VisionMode } from '~/lib/game/vision'
 import { loadBuildRules } from '~/lib/game/cameos'
 import { hudScale, TAB } from '~/lib/game/hud'
 import { getAssetStore } from '~/lib/storage/asset-store'
@@ -18,6 +19,8 @@ const props = defineProps<{
   techLevel: number
   /** The radar works without a radar building */
   radarAlways?: boolean
+  /** How much of the map the players see (default: the shroud and the fog, as in the missions) */
+  vision?: VisionMode
   /** House colour of the human player */
   colour?: number
   /** The human player's side (the look of their units) */
@@ -201,6 +204,7 @@ onBeforeUnmount(() => {
         :colour="colour"
         :side="side"
         :tech-level="techLevel"
+        :vision="vision ?? 'fog'"
         @ready="battlefield = $event"
         @start="emit('start', $event)"
         @tick="emit('tick', $event)"

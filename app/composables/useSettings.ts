@@ -3,6 +3,7 @@
  */
 
 import { DEFAULT_KEYS, type KeyAction } from './useKeys'
+import type { VisionMode } from '~/lib/game/vision'
 
 const SETTINGS_KEY = 'tiberian-fallout:settings'
 
@@ -23,6 +24,12 @@ export const HOUSE_COLOURS = [
 /** The landscape of a skirmish: Tiberian Sun's two theaters, or one of them at random each game */
 export const THEATER_CHOICES = [['temperate', 'Gemäßigt'], ['snow', 'Schnee'], ['random', 'Zufall']] as const
 export type TheaterChoice = typeof THEATER_CHOICES[number][0]
+
+/**
+ * How much of the map a skirmish shows (see VisionMode): all of it, the shroud like the
+ * original, or the shroud and the fog
+ */
+export const VISION_CHOICES: readonly (readonly [VisionMode, string])[] = [['open', 'Offen'], ['shroud', 'Schleier'], ['fog', 'Schleier + Nebel']]
 
 /** Most players in a skirmish */
 export const MAX_PLAYERS = 8
@@ -59,6 +66,8 @@ const settings = reactive({
   radarAlways: false,
   /** Skirmish: the landscape (theater) */
   theater: 'random' as TheaterChoice,
+  /** Skirmish: the shroud and the fog of war („Sicht“) */
+  vision: 'fog' as VisionMode,
   /** Game speed, index into SPEEDS */
   speed: DEFAULT_SPEED,
   /** Edge scroll speed, index into SPEEDS */
