@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { applyHouseColour } from './models'
+import { createBattlefieldEnvironment, ENVIRONMENT_INTENSITY, TONE_MAPPING_EXPOSURE } from './environment'
 
 /**
  * Small turning previews of the 3D models, all drawn by one WebGL renderer (browsers
@@ -22,6 +23,7 @@ interface Preview {
 }
 
 let renderer: THREE.WebGLRenderer | undefined
+let previewEnvironment: { texture: THREE.Texture, dispose: () => void } | undefined
 const previews = new Set<Preview>()
 let running = false
 let last = 0
@@ -47,8 +49,13 @@ function loop(now: number) {
 
 /** Shows the model from `url` turning in `canvas` (`size` pixels square); returns a function that stops it. */
 export async function previewModel(canvas: HTMLCanvasElement, url: string, houseColour = 0xd8b43a, size = SIZE) {
-  renderer ??= new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true })
-  renderer.outputColorSpace = THREE.SRGBColorSpace
+  if (!renderer) {
+    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true })
+    renderer.outputColorSpace = THREE.SRGBColorSpace
+    renderer.toneMapping = THREE.ACESFilmicToneMapping
+    renderer.toneMappingExposure = TONE_MAPPING_EXPOSURE
+  }
+  previewEnvironment ??= createBattlefieldEnvironment(renderer, 'temperate')
   canvas.width = size
   canvas.height = size
 
@@ -91,6 +98,8 @@ export async function previewModel(canvas: HTMLCanvasElement, url: string, house
   model.position.sub(centre)
   pivot.add(model)
   const scene = new THREE.Scene()
+  scene.environment = previewEnvironment.texture
+  scene.environmentIntensity = ENVIRONMENT_INTENSITY
   scene.add(pivot)
   const sun = new THREE.DirectionalLight(0xfff4e0, 2.6)
   sun.position.set(-6, 9, -2)

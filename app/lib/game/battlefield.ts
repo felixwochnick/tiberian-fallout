@@ -15,6 +15,7 @@ import { Effects } from './effects'
 import { SIGN_FPS, type SignFrames, type SignKind } from './signs'
 import { LOCAL_PLAYER, type Owner, ownerOf } from './players'
 import { type WallLink, wallLinks } from './walls'
+import { createBattlefieldEnvironment, ENVIRONMENT_INTENSITY, TONE_MAPPING_EXPOSURE } from './environment'
 
 /**
  * The battlefield in Tiberian Sun's view: a 3D scene seen through an orthographic
@@ -593,6 +594,7 @@ export class Battlefield {
   /** The sun: lights the models and casts their shadows, round the part of the map in view */
   private readonly sun = new THREE.DirectionalLight(SUN_LIGHT.colour, SUN_LIGHT.intensity)
   private readonly sky = new THREE.HemisphereLight(SKY_LIGHT.sky, SKY_LIGHT.ground, SKY_LIGHT.intensity)
+  private environment?: { texture: THREE.Texture, dispose: () => void }
 
   constructor(private readonly container: HTMLElement, readonly width: number, readonly height: number) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true })
@@ -600,6 +602,8 @@ export class Battlefield {
     this.renderer.setClearColor(0x000000)
     // the ground shader writes display colours itself; the models are lit PBR in sRGB
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping
+    this.renderer.toneMappingExposure = TONE_MAPPING_EXPOSURE
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
     container.appendChild(this.renderer.domElement)
@@ -625,6 +629,7 @@ export class Battlefield {
     this.cover = cover
     const material = new THREE.ShaderMaterial({
       ...GroundShader,
+      toneMapped: false,
       uniforms: {
         tibMap: { value: texture },
         tibRect: { value: new THREE.Vector4(x0, z0, w, h) },
@@ -656,15 +661,24 @@ export class Battlefield {
     const sun = this.sun
     sun.castShadow = true
     sun.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE)
-    sun.shadow.bias = -0.0004
-    sun.shadow.normalBias = 0.02
+    sun.shadow.bias = -0.0003
+    sun.shadow.normalBias = 0.015
     sun.shadow.radius = 3
     this.scene.add(sun, sun.target, this.sky)
+    this.setEnvironment('temperate')
     this.overlayScene.add(this.selectionFrame)
     this.disposables.push(this.selectionFrame.geometry, this.selectionFrame.material as THREE.Material)
     this.u = (this.bounds.u[0] + this.bounds.u[1]) / 2
     this.v = (this.bounds.v[0] + this.bounds.v[1]) / 2
     this.resize()
+  }
+
+  /** Compiles and applies the procedural IBL environment for `theater`, disposing any prior one. */
+  private setEnvironment(theater: Theater) {
+    this.environment?.dispose()
+    this.environment = createBattlefieldEnvironment(this.renderer, theater, SUN_DIRECTION)
+    this.scene.environment = this.environment.texture
+    this.scene.environmentIntensity = ENVIRONMENT_INTENSITY
   }
 
   /** The ground's mesh for the terrain: the cells on the map and a cell round it */
@@ -711,6 +725,7 @@ export class Battlefield {
     // the theater: the ground's cover, the snow, and the terrain objects on it
     this.theater = theater
     this.groundSnow.value = theater === 'snow' ? 1 : 0
+    this.setEnvironment(theater)
     const [sunLight, skyLight] = theater === 'snow' ? [SNOW_SUN_LIGHT, SNOW_SKY_LIGHT] : [SUN_LIGHT, SKY_LIGHT]
     this.sun.color.set(sunLight.colour)
     this.sun.intensity = sunLight.intensity
@@ -3506,6 +3521,9 @@ export class Battlefield {
     for (const unit of this.units) unit.dispose()
     for (const ship of this.aircraft) ship.dispose()
     for (const resource of this.disposables) resource.dispose()
+    this.environment?.dispose()
+    this.environment = undefined
+    this.scene.environment = null
     this.renderer.dispose()
     this.renderer.domElement.remove()
   }
