@@ -3,11 +3,11 @@ Tiberian Fallout – Nod Obelisk of Light (NAOBEL), hybrid Higgsfield PBR + prec
 
 Combines neutral-lit Higgsfield PBR sub-assemblies (``blender/sources/NAOBEL/dome.glb``,
 ``blade.glb``, and ``shaft.glb``) with precision Blender components (chamfered 2x2 concrete
-footing with expansion joints, ``RemapDelta`` hexagonal front Nod emblem plate,
-``RemapTrim`` crescent blade inner edge and socket/collar bands, sprung hydraulic blade
-strut, faceted ``RemapCrystal`` laser crystal + side shard inside the twin apex prongs,
-``Flash`` tip discharge node, ``CrystalGlow`` / ``ChargeGlow`` / ``BandGlow`` additive
-halos, and blinking ``DomeLamp*`` beacons).
+footing with expansion joints, ``RemapDelta`` hexagonal front Nod emblem plate, open
+hollow ``Socket`` with ``RemapTrim`` collar band, ``RemapTrim`` crescent blade inner bevel,
+sprung hydraulic blade strut, faceted ``RemapCrystal`` laser crystal + side shard cradled
+inside the twin apex prongs, ``Flash`` tip discharge node, ``CrystalGlow`` /
+``ChargeGlow`` / ``BandGlow`` additive halos, and blinking upper-tier ``DomeLamp*`` beacons).
 
 Nodes:
     Flash        glow at the crystal's tip where the laser beam leaves (Fire)
@@ -15,13 +15,13 @@ Nodes:
     Tower        leaning obelisk frame (static)
     TowerLift    slides the shaft up along its leaning axis in Build
     CrystalGlow  additive halo around the crystal (swells in Fire)
-    ChargeGlow   additive glow running up the front cooling-fin rail (Fire)
+    ChargeGlow   additive glow hugging the full front cooling-fin rail (Fire)
     BandGlow     additive glow around the socket band (Idle)
-    DomeLamp0/1  dome beacon housings (Build) + lights (Idle)
+    DomeLamp0/1  upper-tier dome beacon housings (Build) + lights (Idle)
 
 Animations (glTF clips, strict channel isolation):
     Build    one-shot, 2.4 s (72 frames): footing and dome rise, blade rises and swings
-             out, shaft slides up out of socket, crystal emerges from head cradle
+             out, shaft slides up out of open socket, crystal emerges from head cradle
     Idle     loop, 2.0 s (60 frames): socket band pulses, dome lamps blink
     Fire     one-shot, 1.2 s (36 frames): charge glow sweeps up rail, crystal halo swells,
              discharges in a flash at tip, returns to rest
@@ -64,7 +64,7 @@ FOOTING = 0.045
 C = Vector((-0.18, -0.18, 0.0))  # dome center (front-left so blade & lean sweep back-right)
 
 # Dome scaling (raw dome ~1.83 x 1.90 x 0.903)
-DOME_SCALE_XY = 0.74
+DOME_SCALE_XY = 0.76
 DOME_SCALE_Z = 0.56
 DOME_HEIGHT = 0.9034 * DOME_SCALE_Z
 DOME_TOP = FOOTING + DOME_HEIGHT
@@ -72,26 +72,26 @@ DOME_TOP = FOOTING + DOME_HEIGHT
 # Crescent blade polar remap targets around dome center C (degrees from +X, clockwise)
 BLADE_FROM_DEG = 212.0
 BLADE_TO_DEG = 24.0
-BLADE_SCALE_XY = 1.04
-BLADE_SCALE_Z = 1.24
-BLADE_Z_BASE = FOOTING + 0.32
+BLADE_SCALE_Z = 1.20
+BLADE_Z_BASE = FOOTING + 0.31
 
 # Obelisk lean direction (back-right, over the crescent blade) and angle
 LEAN_TO = math.radians(64.0)
 LEAN = math.radians(27.0)
 D = Vector((math.cos(LEAN_TO), math.sin(LEAN_TO), 0.0))
-SOCKET_TOP = DOME_TOP + 0.058
-FOOT = C + Vector((0.0, 0.0, SOCKET_TOP - 0.015))
+SOCKET_TOP = DOME_TOP + 0.052
+FOOT = C + Vector((0.0, 0.0, SOCKET_TOP - 0.025))
 
 # Shaft scaling (raw shaft height 1.891, base -0.9409 .. top +0.9501)
-SHAFT_SCALE_XY = 0.67
+SHAFT_SCALE_XY = 0.62
 SHAFT_SCALE_Z = 0.82
 SHAFT_Z_BASE = -0.22
 SHAFT_RAW_ZMIN = -0.9409
 SHAFT_RAW_H = 1.8910
 SHAFT_H = SHAFT_RAW_H * SHAFT_SCALE_Z
 SHAFT_CRADLE_Z = SHAFT_Z_BASE + 0.887 * SHAFT_H   # ~1.155
-CRYSTAL = (SHAFT_CRADLE_Z - 0.03, SHAFT_CRADLE_Z + 0.37)
+SHAFT_PRONG_TOP_Z = SHAFT_Z_BASE + SHAFT_H         # ~1.331
+CRYSTAL = (SHAFT_CRADLE_Z - 0.015, SHAFT_CRADLE_Z + 0.240)  # (1.140, 1.395): nestled in prongs
 
 FOOT_CONCRETE = '#525357'
 
@@ -118,7 +118,6 @@ def _decimate_preserve_normals(obj, max_tris):
     """Collapse-decimates ``obj`` to ``max_tris`` while preserving original outward face
     winding on open/non-manifold PBR sub-assemblies (avoids ``recalc_face_normals`` flips)."""
     obj.data.calc_loop_triangles()
-    current = len(obj.data.loop_triangles)
     for _pass in range(3):
         obj.data.calc_loop_triangles()
         current = len(obj.data.loop_triangles)
@@ -179,9 +178,7 @@ def _materials():
             'RemapCrystal',
             '#c42a1c',
             roughness=0.14,
-            metallic=0.10,
-            emission='#c42a1c',
-            strength=0.9,
+            metallic=0.15,
             nod_accent=True,
         ),
     })
@@ -227,6 +224,32 @@ def _rotated(points, angle, centre):
         )
         for x, y in points
     ]
+
+
+def _hollow_collar(name, mat, centre, outer_bot, outer_top, inner_bot, inner_top, z0, z1, angle, bevel=0.004):
+    """Builds a watertight hollow chamfered octagonal collar ring between inner & outer walls."""
+    ob = _rotated(nb.chamfered(centre.x, centre.y, outer_bot, outer_bot, outer_bot * 0.28), angle, centre)
+    ot = _rotated(nb.chamfered(centre.x, centre.y, outer_top, outer_top, outer_top * 0.28), angle, centre)
+    ib = _rotated(nb.chamfered(centre.x, centre.y, inner_bot, inner_bot, inner_bot * 0.28), angle, centre)
+    it = _rotated(nb.chamfered(centre.x, centre.y, inner_top, inner_top, inner_top * 0.28), angle, centre)
+    sections = [
+        [Vector((*p, z0)) for p in ob],
+        [Vector((*p, z1)) for p in ot],
+        [Vector((*p, z1)) for p in it],
+        [Vector((*p, z0)) for p in ib],
+        [Vector((*p, z0)) for p in ob],
+    ]
+    # Close loop by repeating first point of each ring
+    sections = [ring + [ring[0]] for ring in sections]
+    obj = nb.loft(name, sections, lambda _i, _k: mat, cap=None)
+    if bevel:
+        mod = obj.modifiers.new('Bevel', 'BEVEL')
+        mod.width = bevel
+        mod.segments = 1
+        mod.limit_method = 'ANGLE'
+        mod.angle_limit = math.radians(35)
+        mod.harden_normals = True
+    return obj
 
 
 # --------------------------------------------------------------------------- footing
@@ -283,7 +306,7 @@ def build_footing(m, root):
 
 def build_dome(m):
     """Imports ``dome.glb``, aligns the front hex mount to -Y, decimates to budget,
-    and attaches the ``RemapDelta`` Nod emblem, armored socket, and ``RemapTrim`` socket band."""
+    and attaches the ``RemapDelta`` Nod emblem, open hollow armored socket, and ``RemapTrim`` collar."""
     col = kit.collection()
     dome = hybrid.import_source(DOME_SRC, 'Dome', col)
 
@@ -301,18 +324,18 @@ def build_dome(m):
     hybrid.normalize_textures(dome, max_size=1024)
 
     details = []
-    # Raycast onto the front (-Y) flat hex interior and cover sculpted hex cleanly with centered RemapDelta emblem
+    # Raycast onto the front (-Y) flat hex interior and mount centered RemapDelta emblem
     p_panel, _ = _raycast_surface(dome, (C.x, C.y - 1.5, FOOTING + 0.130), (0.0, 1.0, 0.0))
     n_front = Vector((0.0, -0.878, 0.478)).normalized()
     dz_hex = 0.214 - p_panel.z
     p_front = Vector((C.x, p_panel.y + dz_hex * (n_front.z / abs(n_front.y)), 0.214))
     emblem = [
-        nb.prism('PlateFrame', m['nplate_dark'], _hexagon(0.134), _hexagon(0.126), -0.012, 0.010, bevel=0.002),
-        nb.prism('Plate', m['remap_delta'], _hexagon(0.116), _hexagon(0.108), 0.002, 0.018, bevel=0.002),
+        nb.prism('PlateFrame', m['nplate_dark'], _hexagon(0.136), _hexagon(0.128), -0.012, 0.010, bevel=0.002),
+        nb.prism('Plate', m['remap_delta'], _hexagon(0.118), _hexagon(0.110), 0.002, 0.018, bevel=0.002),
         nb.prism('Delta', m['nplate_dark'], _delta(0.070), _delta(0.066), 0.014, 0.024, bevel=0),
         nb.prism('DeltaInner', m['remap_delta'], _delta(0.031), _delta(0.028), 0.016, 0.028, bevel=0),
     ]
-    for k, (hx, hy) in enumerate(_hexagon(0.122)):
+    for k, (hx, hy) in enumerate(_hexagon(0.124)):
         emblem.append(cylinder(f'PlateBolt{k}', m['nsteel'], 0.008, 0.010, (hx, hy, 0.010), segments=6, bevel=0))
     details += [_place(obj, p_front + n_front * 0.008, n_front) for obj in emblem]
 
@@ -322,32 +345,52 @@ def build_dome(m):
     dz_side = 0.214 - p_side_hit.z
     p_side = Vector((p_side_hit.x + dz_side * (n_side.z / abs(n_side.x)), C.y, 0.214))
     side_cap = [
-        nb.prism('SideCap', m['nplate_dark'], _hexagon(0.132), _hexagon(0.122), -0.012, 0.016, bevel=0.002),
+        nb.prism('SideCap', m['nplate_dark'], _hexagon(0.134), _hexagon(0.124), -0.012, 0.016, bevel=0.002),
         nb.prism('SideCapBoss', m['nsteel'], _hexagon(0.068), _hexagon(0.058), 0.014, 0.024, bevel=0.002),
     ]
     details += [_place(obj, p_side + n_side * 0.008, n_side) for obj in side_cap]
 
-    # Dark armored socket core + RemapTrim collar band seated cleanly atop dome socket rim
+    # Open hollow armored socket collar (inner 0.41 clears tilted 0.37 shaft footprint) + recessed well floor
     turn = LEAN_TO - math.pi / 2
     details.append(
-        nb.prism(
+        _hollow_collar(
             'Socket',
             m['nplate_dark'],
-            _rotated(nb.chamfered(C.x, C.y, 0.425, 0.425, 0.120), turn, C),
-            _rotated(nb.chamfered(C.x, C.y, 0.365, 0.365, 0.105), turn, C),
-            DOME_TOP - 0.06,
-            SOCKET_TOP,
-            bevel=0.006,
+            C,
+            outer_bot=0.515,
+            outer_top=0.475,
+            inner_bot=0.415,
+            inner_top=0.415,
+            z0=DOME_TOP - 0.045,
+            z1=SOCKET_TOP,
+            angle=turn,
+            bevel=0.004,
         ),
     )
     details.append(
         nb.prism(
+            'SocketWellFloor',
+            m['dark'],
+            _rotated(nb.chamfered(C.x, C.y, 0.410, 0.410, 0.115), turn, C),
+            _rotated(nb.chamfered(C.x, C.y, 0.410, 0.410, 0.115), turn, C),
+            DOME_TOP - 0.095,
+            DOME_TOP - 0.070,
+            bevel=0,
+        ),
+    )
+    # Hollow RemapTrim collar wrapping cleanly outside Socket perimeter
+    details.append(
+        _hollow_collar(
             'SocketBand',
             m['remap_trim'],
-            _rotated(nb.chamfered(C.x, C.y, 0.455, 0.455, 0.132), turn, C),
-            _rotated(nb.chamfered(C.x, C.y, 0.435, 0.435, 0.126), turn, C),
-            DOME_TOP - 0.014,
-            DOME_TOP + 0.028,
+            C,
+            outer_bot=0.535,
+            outer_top=0.515,
+            inner_bot=0.470,
+            inner_top=0.465,
+            z0=DOME_TOP - 0.018,
+            z1=DOME_TOP + 0.024,
+            angle=turn,
             bevel=0.002,
         ),
     )
@@ -357,8 +400,8 @@ def build_dome(m):
 # --------------------------------------------------------------------------- crescent blade
 
 def _remap_blade_arc(blade_obj):
-    """Smoothly unwraps raw blade polar arc (~205°..-60°) to Tiberian Sun's 212°..24°
-    crescent sweep around the dome center while preserving cross-section shape & UVs."""
+    """Smoothly unwraps raw blade polar arc (~205°..-60°) into a tight dome-hugging spiral
+    from 212° (horn inside 2x2 pad) to 24° (right scythe point), keeping all verts within ±1.0."""
     pts = [v.co for v in blade_obj.data.vertices]
 
     def raw_cw_offset(x, y):
@@ -376,8 +419,9 @@ def _remap_blade_arc(blade_obj):
             continue
         t = (raw_cw_offset(x, y) - cw_min) / max(1e-5, cw_max - cw_min)
         new_ang = math.radians(BLADE_FROM_DEG - t * target_span)
-        r_scaled = r * BLADE_SCALE_XY * (1.0 + 0.16 * max(0.0, t - 0.45))
-        z_arch = z * BLADE_SCALE_Z + BLADE_Z_BASE + 0.10 * math.sin(math.pi * t) - 0.12 * (t ** 2.2)
+        # Spiral inward on left/back to hug dome & stay inside X >= -1.0, clear SocketBand on back arch, flare to right tip
+        r_scaled = r * (0.76 + 0.13 * (math.sin(math.pi * t) ** 2) + 0.27 * (t ** 1.35))
+        z_arch = z * BLADE_SCALE_Z + BLADE_Z_BASE + 0.10 * math.sin(math.pi * t) - 0.11 * (t ** 2.2)
         v.co = Vector((C.x + r_scaled * math.cos(new_ang), C.y + r_scaled * math.sin(new_ang), max(FOOTING + 0.04, z_arch)))
 
     blade_obj.data.update()
@@ -395,75 +439,75 @@ def _smooth_series(values, passes=1):
 
 
 def build_blade(m, dome_obj):
-    """Imports ``blade.glb``, remaps its sweep around the dome's back to the right,
-    raycasts a flush ``RemapTrim`` inner crescent edge onto the pre-decimated surface,
-    decimates, and attaches a sprung hydraulic strut anchored cleanly to dome and blade."""
+    """Imports ``blade.glb``, remaps its spiral sweep around the dome within the 2x2 cell
+    bounds, samples a polar-smoothed inner-upper bevel guide directly on ``BladeShell``
+    (independent of concrete dome ribs), decimates preserving normals, anchors a sleek
+    ``RemapTrim`` edge onto the decimated mesh, and attaches the sprung hydraulic strut."""
     col = kit.collection()
     shell = hybrid.import_source(BLADE_SRC, 'BladeShell', col)
     _prepare_pbr_material(shell, 'NodBladePBR')
     _remap_blade_arc(shell)
 
-    # Raycast directly outward from dome center onto the upper inner armor bevel of the dense blade mesh
-    pts = [v.co.copy() for v in shell.data.vertices]
-    steps = 44
-    hits = []
+    # Sample the smooth inner-upper bevel lip at a uniform radial offset from r_min (no stepped shield elbow)
+    dense_pts = [v.co.copy() for v in shell.data.vertices]
+    steps = 64
+    raw_guide = []
     for i in range(steps + 1):
-        t = 0.08 + 0.83 * (i / steps)
+        t = 0.09 + 0.81 * (i / steps)
         ang = math.radians(BLADE_FROM_DEG - t * (BLADE_FROM_DEG - BLADE_TO_DEG))
-        dir_r = Vector((math.cos(ang), math.sin(ang), 0.0))
         near = []
-        for p in pts:
+        for p in dense_pts:
             dp = p - Vector((C.x, C.y, 0.0))
             pa = math.atan2(dp.y, dp.x)
             diff = (pa - ang + math.pi) % (2 * math.pi) - math.pi
-            if abs(diff) < math.radians(4.0):
-                near.append((math.hypot(dp.x, dp.y), p.z))
+            if abs(diff) < math.radians(3.5):
+                near.append((math.hypot(dp.x, dp.y), p))
         if not near:
             continue
         r_min = min(r for r, _ in near)
-        inner_zs = [z for r, z in near if r < r_min + 0.15]
-        z_hi, z_lo = max(inner_zs), min(inner_zs)
-        hit_best = None
-        for frac in (0.82, 0.70, 0.58):
-            z_scan = frac * z_hi + (1.0 - frac) * z_lo
-            ok, hit, _norm, _ = shell.ray_cast(Vector((C.x, C.y, z_scan)), dir_r)
-            if ok and math.hypot(hit.x - C.x, hit.y - C.y) <= r_min + 0.15:
-                hit_best = hit
-                break
-        if hit_best is not None:
-            hits.append((ang, hit_best))
+        band = sorted((p for r, p in near if r_min + 0.022 <= r <= r_min + 0.056), key=lambda p: p.z)
+        if not band:
+            band = sorted((p for r, p in near if r <= r_min + 0.060), key=lambda p: p.z)
+        pick = band[min(len(band) - 1, int(len(band) * 0.88))]
+        raw_guide.append((t, ang, math.hypot(pick.x - C.x, pick.y - C.y), pick.z))
 
     _decimate_preserve_normals(shell, BLADE_TRIS)
     hybrid.normalize_textures(shell, max_size=1024)
 
     parts = [shell]
-    if len(hits) >= 4:
-        angs = [h[0] for h in hits]
-        xs = _smooth_series([h[1].x for h in hits], passes=3)
-        ys = _smooth_series([h[1].y for h in hits], passes=3)
-        zs = _smooth_series([h[1].z for h in hits], passes=3)
+    if len(raw_guide) >= 4:
+        angs = [g[1] for g in raw_guide]
+        gr = _smooth_series([g[2] for g in raw_guide], passes=5)
+        gz = _smooth_series([g[3] for g in raw_guide], passes=5)
         trim_sections = []
-        n_hits = len(hits)
-        for idx, (ang, hx, hy, hz) in enumerate(zip(angs, xs, ys, zs)):
+        n_pts = len(raw_guide)
+        for idx, (ang, rr, zz) in enumerate(zip(angs, gr, gz)):
             dir_r = Vector((math.cos(ang), math.sin(ang), 0.0))
-            hit_p = Vector((hx, hy, hz))
-            taper = min(1.0, (idx + 1) / 5.0, (n_hits - idx) / 8.0)
-            w_scale = 0.35 + 0.65 * taper
+            target = Vector((C.x + rr * dir_r.x, C.y + rr * dir_r.y, zz))
+            ok, surf_p, _surf_n, _ = shell.closest_point_on_mesh(target)
+            if not ok:
+                continue
+            # Taper smoothly from tucked-inside ends out to a crisp 1.2 cm proud bevel edge
+            taper = min(1.0, idx / 6.0, (n_pts - 1 - idx) / 7.0)
+            proud = 0.012 * taper
+            embed = 0.038
+            thick = 0.25 + 0.75 * taper
             ring = [
-                hit_p - dir_r * (0.006 * w_scale) + UP * (0.011 * w_scale),
-                hit_p + dir_r * (0.048 * w_scale) + UP * (0.019 * w_scale),
-                hit_p + dir_r * (0.048 * w_scale) - UP * (0.017 * w_scale),
-                hit_p - dir_r * (0.004 * w_scale) - UP * (0.009 * w_scale),
+                surf_p - dir_r * proud + UP * (0.011 * thick),
+                surf_p + dir_r * embed + UP * (0.014 * thick),
+                surf_p + dir_r * embed - UP * (0.016 * thick),
+                surf_p - dir_r * (proud * 0.85) - UP * (0.008 * thick),
             ]
             trim_sections.append(ring + [ring[0]])
-        parts.append(nb.loft('BladeInnerTrim', trim_sections, lambda _i, _k: m['remap_trim'], cap=m['remap_trim']))
+        if len(trim_sections) >= 4:
+            parts.append(nb.loft('BladeInnerTrim', trim_sections, lambda _i, _k: m['remap_trim'], cap=None))
 
     # Sprung hydraulic strut connecting the dome flank to the outer blade wing underside
     strut_ang = math.radians(BLADE_FROM_DEG - 0.84 * (BLADE_FROM_DEG - BLADE_TO_DEG))
     strut_dir = Vector((math.cos(strut_ang), math.sin(strut_ang), 0.0))
     blade_hit, _ = _raycast_surface(
         shell,
-        (C.x + strut_dir.x * 0.92, C.y + strut_dir.y * 0.92, FOOTING + 0.01),
+        (C.x + strut_dir.x * 0.86, C.y + strut_dir.y * 0.86, FOOTING + 0.01),
         (0.0, 0.0, 1.0),
     )
     top = blade_hit + UP * 0.015
@@ -477,15 +521,15 @@ def build_blade(m, dome_obj):
     seg_len = (top - foot).length
 
     housing = _along(
-        cylinder('StrutHousing', m['nplate_dark'], 0.040, 1.0, (0, 0, 0), segments=10, bevel=0.003),
+        cylinder('StrutHousing', m['nplate_dark'], 0.038, 1.0, (0, 0, 0), segments=10, bevel=0.003),
         foot - axis * 0.02,
         foot + axis * (seg_len * 0.36),
     )
     housing.scale = (1.0, 1.0, seg_len * 0.38)
-    rod = _along(cylinder('StrutRod', m['nsteel_light'], 0.014, 1.0, (0, 0, 0), segments=8, bevel=0), foot, top)
+    rod = _along(cylinder('StrutRod', m['nsteel_light'], 0.013, 1.0, (0, 0, 0), segments=8, bevel=0), foot, top)
     rod.scale = (1.0, 1.0, seg_len)
     clevis = _along(
-        cylinder('StrutClevis', m['nplate_dark'], 0.028, 1.0, (0, 0, 0), segments=8, bevel=0.003),
+        cylinder('StrutClevis', m['nplate_dark'], 0.026, 1.0, (0, 0, 0), segments=8, bevel=0.003),
         top - axis * 0.06,
         top,
     )
@@ -494,7 +538,7 @@ def build_blade(m, dome_obj):
 
     for j in range(6):
         q = foot.lerp(top, 0.32 + 0.078 * j)
-        coil = _along(cylinder(f'StrutCoil{j}', m['nsteel'], 0.030, 1.0, (0, 0, 0), segments=10, bevel=0),
+        coil = _along(cylinder(f'StrutCoil{j}', m['nsteel'], 0.028, 1.0, (0, 0, 0), segments=10, bevel=0),
                       q, q + axis * 0.014)
         coil.scale = (1.0, 1.0, 0.014)
         parts.append(coil)
@@ -506,7 +550,7 @@ def build_blade(m, dome_obj):
 
 def build_shaft(m):
     """Imports ``shaft.glb`` upright in local TowerLift space, decimates preserving
-    outward normals, adds flush ``RemapTrim`` collar/head inlays and faceted ``RemapCrystal``."""
+    outward normals, adds flush ``RemapTrim`` collar/head inlays and nestled ``RemapCrystal``."""
     col = kit.collection()
     shaft = hybrid.import_source(SHAFT_SRC, 'Shaft', col)
     shaft.data.transform(
@@ -519,39 +563,65 @@ def build_shaft(m):
     _decimate_preserve_normals(shaft, SHAFT_TRIS)
     hybrid.normalize_textures(shaft, max_size=1024)
 
-    # Flush RemapTrim side/back inlays at mid-collar & head crown (keeping -Y cooling rail clear)
+    # Flush RemapTrim side/back inlays at mid-collar & head crown (raycast onto shaft sides)
     z_collar = SHAFT_Z_BASE + 0.355 * SHAFT_H
     z_head = SHAFT_Z_BASE + 0.840 * SHAFT_H
+    cx_hit, _ = _raycast_surface(shaft, (1.0, 0.0, z_collar), (-1.0, 0.0, 0.0))
+    cy_hit, _ = _raycast_surface(shaft, (0.0, 1.0, z_collar), (0.0, -1.0, 0.0))
+    hx_hit, _ = _raycast_surface(shaft, (1.0, 0.0, z_head), (-1.0, 0.0, 0.0))
+    hy_hit, _ = _raycast_surface(shaft, (0.0, 1.0, z_head), (0.0, -1.0, 0.0))
     details = [
-        box('CollarInlayXpos', m['remap_trim'], (0.010, 0.132, 0.022), (0.164, 0.0, z_collar), bevel=0.002),
-        box('CollarInlayXneg', m['remap_trim'], (0.010, 0.132, 0.022), (-0.164, 0.0, z_collar), bevel=0.002),
-        box('CollarInlayYpos', m['remap_trim'], (0.132, 0.010, 0.022), (0.0, 0.160, z_collar), bevel=0.002),
-        box('HeadInlayXpos', m['remap_trim'], (0.010, 0.084, 0.018), (0.110, 0.0, z_head), bevel=0.002),
-        box('HeadInlayXneg', m['remap_trim'], (0.010, 0.084, 0.018), (-0.110, 0.0, z_head), bevel=0.002),
-        box('HeadInlayYpos', m['remap_trim'], (0.084, 0.010, 0.018), (0.0, 0.102, z_head), bevel=0.002),
+        box('CollarInlayXpos', m['remap_trim'], (0.008, 0.120, 0.020), (cx_hit.x - 0.001, 0.0, z_collar), bevel=0.002),
+        box('CollarInlayXneg', m['remap_trim'], (0.008, 0.120, 0.020), (-cx_hit.x + 0.001, 0.0, z_collar), bevel=0.002),
+        box('CollarInlayYpos', m['remap_trim'], (0.120, 0.008, 0.020), (0.0, cy_hit.y - 0.001, z_collar), bevel=0.002),
+        box('HeadInlayXpos', m['remap_trim'], (0.008, 0.076, 0.016), (hx_hit.x - 0.001, 0.0, z_head), bevel=0.002),
+        box('HeadInlayXneg', m['remap_trim'], (0.008, 0.076, 0.016), (-hx_hit.x + 0.001, 0.0, z_head), bevel=0.002),
+        box('HeadInlayYpos', m['remap_trim'], (0.076, 0.008, 0.016), (0.0, hy_hit.y - 0.001, z_head), bevel=0.002),
     ]
     shaft_details = kit.merge('ShaftDetails', details)
 
-    # Faceted RemapCrystal + small side shard inside the twin steel prongs
+    # Faceted RemapCrystal + small side shard cradled deeply inside twin steel prongs up to waist
     lo, tip = CRYSTAL
-    mid = lo + 0.115
+    mid = SHAFT_Z_BASE + 0.945 * SHAFT_H  # widest waist squarely inside open prong cradle (~1.245)
 
     def section(rx, ry):
         return [(rx * math.cos(math.pi / 3 * k), ry * math.sin(math.pi / 3 * k)) for k in range(6)]
 
-    shard = nb.prism('CrystalShard', m['remap_crystal'], section(0.024, 0.020), section(0.003, 0.003), 0.0, 0.15, bevel=0.002)
-    shard.rotation_euler = (0.0, math.radians(-16), 0.0)
-    shard.location = (-0.020, 0.018, mid - 0.025)
+    shard = nb.prism('CrystalShard', m['remap_crystal'], section(0.018, 0.015), section(0.0025, 0.0025), 0.0, 0.11, bevel=0.0015)
+    shard.rotation_euler = (0.0, math.radians(-14), 0.0)
+    shard.location = (-0.018, 0.015, mid - 0.055)
     crystal = kit.merge(
         'Crystal',
         [
-            nb.prism('CrystalLow', m['remap_crystal'], section(0.022, 0.018), section(0.062, 0.052), lo, mid, bevel=0.002),
-            nb.prism('CrystalHigh', m['remap_crystal'], section(0.062, 0.052), section(0.004, 0.003), mid, tip, bevel=0.002),
+            nb.prism('CrystalLow', m['remap_crystal'], section(0.020, 0.017), section(0.050, 0.042), lo, mid, bevel=0.002),
+            nb.prism('CrystalHigh', m['remap_crystal'], section(0.050, 0.042), section(0.0035, 0.003), mid, tip, bevel=0.002),
             shard,
         ],
         Vector((0.0, 0.0, lo)),
     )
     return shaft, shaft_details, crystal
+
+
+def _build_charge_glow(m, shaft_obj):
+    """Builds ``ChargeGlow`` hugging the full front (-Y) cooling rail across both shaft segments."""
+    fracs = (0.21, 0.30, 0.355, 0.42, 0.63, 0.84)
+    sections = []
+    origin = None
+    for f in fracs:
+        z_s = SHAFT_Z_BASE + f * SHAFT_H
+        hit, _ = _raycast_surface(shaft_obj, (0.0, -1.0, z_s), (0.0, 1.0, 0.0))
+        y_f = hit.y
+        if origin is None:
+            origin = Vector((0.0, y_f, z_s))
+        ring = [
+            Vector((-0.028, y_f - 0.010, z_s)),
+            Vector((0.028, y_f - 0.010, z_s)),
+            Vector((0.028, y_f + 0.004, z_s)),
+            Vector((-0.028, y_f + 0.004, z_s)),
+        ]
+        sections.append(ring + [ring[0]])
+    strip = nb.loft('ChargeStrip', sections, lambda _i, _k: m['glow_red'], cap=m['glow_red'])
+    return kit.merge('ChargeGlow', [strip], origin or Vector((0.0, -0.11, 0.1)))
 
 
 # --------------------------------------------------------------------------- build & animate
@@ -592,37 +662,14 @@ def build():
     holder = kit.parent(kit.empty('CrystalHolder', (0.0, 0.0, CRYSTAL[0])), lift)
     kit.parent(crystal, holder)
     tip = Vector((0.0, 0.0, CRYSTAL[1]))
+    waist = Vector((0.0, 0.0, SHAFT_Z_BASE + 0.945 * SHAFT_H))
     halo = kit.parent(
-        kit.merge('CrystalGlow', [sphere('CrystalHalo', m['glow_red'], 0.052, tip - Vector((0, 0, 0.16)), 14)], tip - Vector((0, 0, 0.16))),
+        kit.merge('CrystalGlow', [sphere('CrystalHalo', m['glow_red'], 0.040, waist, 14)], waist),
         holder,
     )
-    halo.scale = (0.75, 0.75, 1.8)
-    flash = kit.parent(nb.glow(m, 'Flash', tip, 0.075, 'glow_laser', balls=1), holder)
-
-    # ChargeGlow sweeps up the front (-Y) cooling rail in Fire
-    z0 = SHAFT_Z_BASE + 0.42 * SHAFT_H
-    z1 = SHAFT_Z_BASE + 0.83 * SHAFT_H
-    y0, y1 = -0.142, -0.106
-    charge = kit.parent(
-        kit.merge(
-            'ChargeGlow',
-            [
-                kit.hexahedron(
-                    'ChargeStrip',
-                    m['glow_red'],
-                    (
-                        (-0.050, y0 - 0.026, z0), (0.050, y0 - 0.026, z0),
-                        (0.050, y0 - 0.002, z0), (-0.050, y0 - 0.002, z0),
-                        (-0.050, y1 - 0.026, z1), (0.050, y1 - 0.026, z1),
-                        (0.050, y1 - 0.002, z1), (-0.050, y1 - 0.002, z1),
-                    ),
-                    bevel=0,
-                ),
-            ],
-            Vector((0.0, y0, z0)),
-        ),
-        lift,
-    )
+    halo.scale = (0.72, 0.72, 1.45)
+    flash = kit.parent(nb.glow(m, 'Flash', tip, 0.072, 'glow_laser', balls=1), holder)
+    charge = kit.parent(_build_charge_glow(m, sbody), lift)
 
     tower.location = FOOT
     tower.rotation_euler = Euler((-LEAN, 0.0, LEAN_TO - math.pi / 2))
@@ -638,34 +685,38 @@ def build():
     flash.scale = hidden
     charge.scale = hidden
 
-    # ---- 5. Dome lamps (housings pop in Build; lights blink in Idle on dome_body, never under scaled parent)
+    # ---- 5. Dome lamps placed on upper tier clear of blade horn (Build housings, Idle lights)
     lights = []
-    for k, ang_deg in enumerate((270.0 + 68.0, 270.0 - 68.0)):
+    for k, ang_deg in enumerate((270.0 + 38.0, 270.0 - 34.0)):
         ang = math.radians(ang_deg)
         p, n = _raycast_surface(
             dome_body,
-            (C.x + 1.2 * math.cos(ang), C.y + 1.2 * math.sin(ang), DOME_TOP - 0.08),
-            (-math.cos(ang), -math.sin(ang), -0.35),
+            (C.x + 0.65 * math.cos(ang), C.y + 0.65 * math.sin(ang), DOME_TOP + 0.14),
+            (-0.45 * math.cos(ang), -0.45 * math.sin(ang), -0.85),
         )
         lights.append((nb.lamp(m, dome_body, f'DomeLamp{k}', tuple(p + n * 0.004), 'red', 44 + 4 * k), kit.flashes((k * 30, 8))))
 
-    # ---- 6. BandGlow pulses in Idle around the socket band
+    # ---- 6. BandGlow pulses in Idle around the SocketBand perimeter
     turn = LEAN_TO - math.pi / 2
     band = kit.parent(
         kit.merge(
             'BandGlow',
             [
-                nb.prism(
+                _hollow_collar(
                     'BandHalo',
                     m['glow_red'],
-                    _rotated(nb.chamfered(C.x, C.y, 0.49, 0.49, 0.142), turn, C),
-                    _rotated(nb.chamfered(C.x, C.y, 0.46, 0.46, 0.135), turn, C),
-                    DOME_TOP - 0.020,
-                    DOME_TOP + 0.036,
+                    C,
+                    outer_bot=0.565,
+                    outer_top=0.545,
+                    inner_bot=0.525,
+                    inner_top=0.510,
+                    z0=DOME_TOP - 0.022,
+                    z1=DOME_TOP + 0.030,
+                    angle=turn,
                     bevel=0,
                 ),
             ],
-            Vector((C.x, C.y, DOME_TOP - 0.020)),
+            Vector((C.x, C.y, DOME_TOP - 0.022)),
         ),
         dome_body,
     )
@@ -680,15 +731,15 @@ def build():
 
     nb.clips(lights, [(band, throb)])
 
-    # ---- 7. Fire clip (ChargeGlow sweeps up rail -> CrystalGlow swells -> Flash at tip -> rest)
+    # ---- 7. Fire clip (ChargeGlow hugs & sweeps up full rail -> CrystalGlow swells moderately -> Flash -> rest)
     keys(
         charge,
         'scale',
         {
             0: hidden,
-            1: Vector((1.0, 1.0, 0.05)),
+            1: Vector((1.0, 1.0, 0.04)),
             20: Vector((1.0, 1.0, 1.0)),
-            24: Vector((1.15, 1.3, 1.0)),
+            24: Vector((1.0, 1.0, 1.02)),
             26: hidden,
             FIRE_FRAMES: hidden,
         },
@@ -697,7 +748,7 @@ def build():
     kit.to_track(charge, 'Fire')
 
     s_halo = Vector(halo.scale)
-    keys(halo, 'scale', {0: s_halo, 22: s_halo * 2.1, 26: s_halo * 2.4, 30: s_halo * 0.7, FIRE_FRAMES: s_halo}, 'LINEAR')
+    keys(halo, 'scale', {0: s_halo, 22: s_halo * 1.40, 26: s_halo * 1.55, 30: s_halo * 0.78, FIRE_FRAMES: s_halo}, 'LINEAR')
     kit.to_track(halo, 'Fire')
 
     keys(
@@ -707,7 +758,7 @@ def build():
             0: hidden,
             25: hidden,
             26: Vector((1.0, 1.0, 1.0)),
-            28: Vector((1.6, 1.6, 1.6)),
+            28: Vector((1.5, 1.5, 1.5)),
             32: Vector((0.8, 0.8, 0.8)),
             33: hidden,
             FIRE_FRAMES: hidden,
