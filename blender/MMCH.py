@@ -180,8 +180,8 @@ def build_torso(m, body):
         box('ChestBand', m['remap'], (0.145, 0.008, 0.042), (0, -0.233, 0.868), bevel=0.002),
         box('ShoulderPanel', m['remap'], (0.008, 0.095, 0.050), (0.365, 0.050, 0.855), bevel=0.002),
         box('MountPanel', m['remap'], (0.008, 0.095, 0.050), (-0.364, 0.042, 0.848), bevel=0.002),
-        box('HoodPlate', m['remap'], (0.090, 0.070, 0.008), (0, -0.118, 1.005), bevel=0.002,
-            rotation=(math.radians(-29), 0, 0)),
+        box('HoodPlate', m['remap'], (0.090, 0.068, 0.008), (0, -0.135, 0.995), bevel=0.002,
+            rotation=(math.radians(28.5), 0, 0)),
     ]
     kit.parent(_merge_to_world('TorsoDetails', details), body)
     return torso
@@ -412,26 +412,71 @@ def build():
     root.scale = (SCALE,) * 3
     root['walkSpeed'] = round(speed * SCALE, 4)
     print('walk speed', root['walkSpeed'], 'cells/s', flush=True)
-    return len(kit.collection().objects)
+    return len(kit.collection().objects), body, legs, group, flash
+
+
+def export_rest_glb(body, legs, cannon_group, flash, path=OUT):
+    """Exports ``OUT`` in the exact rest pose (NLA tracks muted before resetting transforms,
+    with ``export_current_frame=True``) so ``Fire``/``Idle`` never leak into rest transforms."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tracks = [t for obj in bpy.data.objects if obj.animation_data for t in obj.animation_data.nla_tracks]
+    for track in tracks:
+        track.mute = True
+    try:
+        walker.rest(body, [j for g in legs for j in (g.hip, g.knee, g.ankle)])
+        cannon_group.location = CANNON
+        flash.scale = (kit.HIDDEN,) * 3
+        bpy.context.view_layer.update()
+        bpy.ops.object.select_all(action='DESELECT')
+        for obj in kit.collection().objects:
+            obj.select_set(True)
+        bpy.ops.export_scene.gltf(
+            filepath=path,
+            export_format='GLB',
+            use_selection=True,
+            export_apply=True,
+            export_lights=False,
+            export_cameras=False,
+            export_extras=True,
+            export_animations=True,
+            export_animation_mode='ACTIONS',
+            export_merge_animation='NLA_TRACK',
+            export_force_sampling=True,
+            export_optimize_animation_size=False,
+            export_morph=True,
+            export_morph_normal=True,
+            export_morph_animation=True,
+            export_current_frame=True,
+            export_image_format='WEBP',
+        )
+        return {'path': path, 'bytes': os.path.getsize(path)}
+    finally:
+        for track in tracks:
+            track.mute = False
 
 
 def main():
     args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
     for obj in list(bpy.data.objects):
         bpy.data.objects.remove(obj, do_unlink=True)
-    print('objects', build(), flush=True)
+    count, body, legs, cannon_group, flash = build()
+    print('objects', count, flush=True)
+    bpy.ops.wm.save_as_mainfile(filepath=BLEND, compress=True)
+    export_info = export_rest_glb(body, legs, cannon_group, flash, OUT)
+    budget = hybrid.check_glb_budget(OUT, MAX_BYTES, MAX_TRIS)
+    print('export', export_info, flush=True)
+    print('budget', budget, flush=True)
     if '--preview' in args:
+        # Rebuild a clean scene so export_scene.gltf side-effects cannot alter preview poses
+        for obj in list(bpy.data.objects):
+            bpy.data.objects.remove(obj, do_unlink=True)
+        build()
         walker.previews(
             args[args.index('--preview') + 1],
             {'Idle': [0], 'Walk': [0, 12], 'Fire': [1]},
             scale=1.9,
             target=(0, 0, 0.55),
         )
-    bpy.ops.wm.save_as_mainfile(filepath=BLEND, compress=True)
-    export_info = walker.export(OUT)
-    budget = hybrid.check_glb_budget(OUT, MAX_BYTES, MAX_TRIS)
-    print('export', export_info, flush=True)
-    print('budget', budget, flush=True)
 
 
 if __name__ == '__main__' and bpy.app.background:

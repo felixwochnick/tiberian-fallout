@@ -13,7 +13,7 @@ import { applyHouseColour } from '../app/lib/game/models'
 const MODELS = join(__dirname, '..', 'public', 'models')
 
 interface Gltf {
-  nodes: { name?: string, extras?: Record<string, unknown> }[]
+  nodes: { name?: string, extras?: Record<string, unknown>, translation?: number[], scale?: number[] }[]
   meshes?: { primitives: { mode?: number, indices?: number, attributes: Record<string, number> }[] }[]
   materials?: {
     name?: string
@@ -170,6 +170,15 @@ describe('benchmark model contracts', () => {
 
     expect(nodeNames).toEqual(expect.arrayContaining(['Body', 'Cannon', 'Flash']))
     expect(animNames).toEqual(expect.arrayContaining(['Idle', 'Walk', 'Fire']))
+
+    const flash = model.nodes.find(n => n.name === 'Flash')
+    expect(Math.max(...(flash?.scale ?? [1]))).toBeLessThan(0.01)
+
+    const cannon = model.nodes.find(n => n.name === 'Cannon')
+    expect(cannon?.translation?.[2] ?? 0).toBeGreaterThan(0.09)
+
+    const body = model.nodes.find(n => n.name === 'Body')
+    expect(body?.translation ?? [0, 0, 0]).toEqual([0, 0, 0])
 
     const walkSpeeds = model.nodes
       .map(n => n.extras?.walkSpeed)
