@@ -197,6 +197,9 @@ export class Combat {
     battlefield.crusher = object => !!infoOf(object)?.crusher
     // units move at their Speed=
     battlefield.speedOf = object => infoOf(object)?.speed || undefined
+    // they uncover the shroud as far as they see (Sight=); the subterranean ones keep out of it (MoveToShroud=no)
+    battlefield.sightOf = object => infoOf(object)?.sight
+    battlefield.shroudShy = object => infoOf(object)?.moveToShroud === false
   }
 
   /** Hit points left of an object, starting at its Strength= */

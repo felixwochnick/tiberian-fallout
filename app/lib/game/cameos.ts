@@ -207,8 +207,10 @@ export interface BuildInfo {
   voices: Record<UnitVoice, string[]>
   /** TechLevel= (−1: never buildable) */
   techLevel: number
-  /** How far it sees in cells (Sight=): idle units attack enemies within it */
+  /** How far it sees in cells (Sight=): idle units attack enemies within it, and it uncovers the shroud */
   sight: number
+  /** It may be sent into the shroud (MoveToShroud=; no for the subterranean APC and the Devil's Tongue) */
+  moveToShroud: boolean
   /** Top speed in cells per game second (Speed=), 0 for buildings */
   speed: number
   /** What it is: which factory makes it (InfantryTypes, VehicleTypes, AircraftTypes in RULES.INI) */
@@ -391,6 +393,7 @@ export async function loadBuildRules(store: AssetStore): Promise<BuildRules | un
       sellable: !yes(section?.get('UNSELLABLE')),
       storage: Number(section?.get('STORAGE') ?? 0),
       sight: Number(section?.get('SIGHT') ?? 5),
+      moveToShroud: !/^(no|false|0)$/i.test(section?.get('MOVETOSHROUD') ?? ''),
       speed: (Number(section?.get('SPEED') ?? 0) / SPEED_PER_CELL) * FRAMES_PER_SECOND,
       passengers: Number(section?.get('PASSENGERS') ?? 0),
       ammo: Number(section?.get('AMMO') ?? 0),

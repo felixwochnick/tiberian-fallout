@@ -13,7 +13,9 @@ import { CARGO_SLOTS, type CargoSlot, SLOT_STAGES, TIBERIUM_RIPE, type TiberiumC
 import { applyHouseColour, MODELS, type Side } from './models'
 import { Effects } from './effects'
 import { SIGN_FPS, type SignFrames, type SignKind } from './signs'
-import { LOCAL_PLAYER, type Owner, ownerOf } from './players'
+import { allied, LOCAL_PLAYER, NEUTRAL, type Owner, ownerOf } from './players'
+import { type Sighting, Vision, type VisionMode } from './vision'
+import { visionUniforms, withVision } from './vision-shader'
 import { type WallLink, wallLinks } from './walls'
 
 /**
@@ -38,6 +40,13 @@ const PIXELS_PER_CELL = 48 / Math.SQRT2
 
 /** Seconds a placeholder building takes to rise out of the ground */
 const RISE_SECONDS = 1.2
+
+/** Game seconds between two looks of every player at the map (who sees which cells, see updateVision) */
+const VISION_INTERVAL = 0.25
+/** Seconds the shroud and the fog take to open or close over a cell (FogRate=.5 of [AudioVisual]) */
+const VISION_FADE = 0.5
+/** Sight= of what has none in the rules */
+const DEFAULT_SIGHT = 5
 /** Seconds a sold building without a Build clip takes to sink away */
 const SELL_SECONDS = 1.2
 /** Blinking of the drawn signs over buildings while the original ones are missing: times a second */
@@ -560,6 +569,19 @@ export class Battlefield {
   private props: THREE.InstancedMesh[] = []
   /** The cells' Tiberium stages for the ground shader (see GroundShader) */
   private readonly tiberiumGround: { texture: THREE.DataTexture, x: number, z: number, w: number, h: number }
+  /**
+   * What each player has explored of the map and sees now, over the same cells as the
+   * ground: the shroud and the fog (see setVisionMode; the whole map is open until then)
+   */
+  readonly vision: Vision
+  /** Shared by every material on the battlefield (withVision): what the human player sees */
+  private readonly visionUniforms = visionUniforms()
+  /** The human player's vision for the shaders, one texel per cell: red explored, green seen now */
+  private readonly visionTexture: THREE.DataTexture
+  /** The same, as shown: following the grid over VISION_FADE, two values per cell */
+  private readonly visionShown: Float32Array
+  /** Game seconds since the last look at the map (updateVision); the first frame looks at once */
+  private visionTimer = Infinity
   /** Preview of a structure being placed: its cells, green where it may go, red otherwise */
   private placement?: {
     w: number, h: number, adjacent: number, preview: THREE.Group,
@@ -618,6 +640,17 @@ export class Battlefield {
     texture.needsUpdate = true
     this.tiberiumGround = { texture, x: x0, z: z0, w, h }
     this.terrain = new Terrain(x0, z0, w, h)
+    // the shroud and the fog, over the same cells; new things on the map get them at once
+    this.vision = new Vision(x0, z0, w, h)
+    const visionTexture = new THREE.DataTexture(new Uint8Array(w * h * 4), w, h)
+    visionTexture.magFilter = visionTexture.minFilter = THREE.LinearFilter
+    visionTexture.needsUpdate = true
+    this.visionTexture = visionTexture
+    this.visionShown = new Float32Array(w * h * 2)
+    this.visionUniforms.visionMap.value = visionTexture
+    this.visionUniforms.visionRect.value.set(x0, z0, w, h)
+    this.disposables.push(visionTexture)
+    this.scene.addEventListener('childadded', ({ child }) => this.lookUnder(child))
     // the cells' cover (sand, grass, rough …, see landscape.ts), over the same cells: bare until shapeTerrain
     const cover = new THREE.DataTexture(new Uint8Array(w * h * 4), w, h)
     cover.magFilter = cover.minFilter = THREE.LinearFilter
@@ -650,6 +683,8 @@ export class Battlefield {
     this.shadowLayer = new THREE.Mesh(this.ground.geometry, shadowMaterial)
     this.shadowLayer.receiveShadow = true
     this.scene.add(this.shadowLayer)
+    // (the ground came before the vision's event: it gets it here)
+    this.lookUnder(this.ground)
     this.effects.heightAt = (x, z) => this.heightAt(x, z)
 
     // light for the models: the sun from the front left, a sky fill and shadows on the ground
@@ -1069,6 +1104,8 @@ export class Battlefield {
     this.updateDeliveries()
     this.growTiberium(seconds)
     this.growTiberiumTrees(seconds)
+    this.updateVision(seconds)
+    this.showVision(real)
     this.groundTime.value = (this.groundTime.value + real * ambientSpeed) % 1000
     this.effects.update(seconds, this.renderer.getDrawingBufferSize(new THREE.Vector2()).y / (this.camera.top - this.camera.bottom))
     this.renderer.render(this.scene, this.camera)
@@ -1148,7 +1185,11 @@ export class Battlefield {
     for (const object of hidden) object.visible = false
     const target = new THREE.WebGLRenderTarget(width, height)
     this.renderer.setRenderTarget(target)
+    // the land as it is: the radar lays the shroud and the fog over it itself
+    const visionOn = this.visionUniforms.visionOn.value
+    this.visionUniforms.visionOn.value = 0
     this.renderer.render(this.scene, camera)
+    this.visionUniforms.visionOn.value = visionOn
     const pixels = new Uint8Array(width * height * 4)
     this.renderer.readRenderTargetPixels(target, 0, 0, width, height, pixels)
     this.renderer.setRenderTarget(null)
@@ -3020,6 +3061,12 @@ export class Battlefield {
   /** A unit's speed in cells per second (Speed=, see Combat); undefined: the model's own */
   speedOf: (object: THREE.Object3D) => number | undefined = () => undefined
 
+  /** How far a unit or building sees, in cells (Sight=, see Combat); undefined: DEFAULT_SIGHT */
+  sightOf: (object: THREE.Object3D) => number | undefined = () => undefined
+
+  /** Whether a unit must not be sent into the shroud (MoveToShroud=no, see Combat) */
+  shroudShy: (object: THREE.Object3D) => boolean = () => false
+
   /** How full a refinery or silo of the player is, by kind (0 … 1, see TiberiumStore); undefined: it keeps none */
   storedTiberium: (object: THREE.Object3D) => Record<TiberiumKind, number> | undefined = () => undefined
 
@@ -3376,6 +3423,96 @@ export class Battlefield {
   /** All buildings on the map */
   get structureObjects() {
     return [...this.structures.values()].flat()
+  }
+
+  /**
+   * How much of the map the players see (the skirmish setting „Sicht“): the whole map,
+   * the shroud, or the shroud and the fog. Set it before the game starts.
+   */
+  setVisionMode(mode: VisionMode) {
+    this.vision.mode = mode
+    this.visionTimer = Infinity
+  }
+
+  /**
+   * Every VISION_INTERVAL: what every player sees now, from the Sight= of their units
+   * (not under the ground, not carried or inside a transport) and buildings (from the
+   * middle of the foundation, which reaches as far beyond it) and those of their allies
+   * (AllyReveal=yes). Buildings remember who has seen them (userData.seenBy).
+   */
+  private updateVision(seconds: number) {
+    this.visionTimer += seconds
+    if (this.visionTimer < VISION_INTERVAL || this.vision.mode === 'open') return
+    this.visionTimer = 0
+    const sightings = new Map<Owner, Sighting[]>()
+    const add = (owner: Owner, sighting: Sighting) => {
+      if (owner === NEUTRAL) return
+      const list = sightings.get(owner) ?? []
+      list.push(sighting)
+      sightings.set(owner, list)
+    }
+    for (const { object } of this.units) {
+      if (object.userData.dead || object.userData.underground || object.userData.carried || !object.parent) continue
+      add(ownerOf(object), { x: object.position.x, z: object.position.z, radius: this.sightOf(object) ?? DEFAULT_SIGHT })
+    }
+    const structures = this.structureObjects.filter(o => !o.userData.dead && o.userData.footprint)
+    for (const object of structures) {
+      const f = object.userData.footprint as Footprint
+      add(ownerOf(object), { x: f.x + f.w / 2, z: f.z + f.h / 2, radius: (this.sightOf(object) ?? DEFAULT_SIGHT) + Math.max(f.w, f.h) / 2 })
+    }
+    const viewers = new Set([...sightings.keys(), LOCAL_PLAYER])
+    for (const viewer of viewers) {
+      this.vision.see(viewer, [...sightings].filter(([owner]) => allied(viewer, owner)).flatMap(([, list]) => list))
+    }
+    for (const object of structures) {
+      const seenBy = (object.userData.seenBy ??= new Set<Owner>()) as Set<Owner>
+      for (const viewer of viewers) {
+        if (this.vision.visibleArea(viewer, object.userData.footprint as Footprint)) seenBy.add(viewer)
+      }
+    }
+    // what was put onto something on the map later (a gun on its tower …)
+    this.lookUnder(this.scene)
+  }
+
+  /** Every material under `root` shows the shroud and the fog (once per material) */
+  private lookUnder(root: THREE.Object3D) {
+    root.traverse((node) => {
+      const material = (node as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined
+      if (material) for (const m of [material].flat()) withVision(m, this.visionUniforms)
+    })
+  }
+
+  /**
+   * Each frame: the human player's vision into the shaders' texture, each cell following
+   * the grid over VISION_FADE (real seconds), and where the camera is
+   */
+  private showVision(real: number) {
+    const on = this.vision.mode !== 'open'
+    this.visionUniforms.visionOn.value = on ? 1 : 0
+    if (!on) return
+    this.camera.updateMatrixWorld()
+    this.visionUniforms.visionUnproject.value.multiplyMatrices(this.camera.matrixWorld, this.camera.projectionMatrixInverse)
+    this.renderer.getDrawingBufferSize(this.visionUniforms.visionViewport.value)
+    const layer = this.vision.layer(LOCAL_PLAYER)
+    if (!layer) return
+    const shown = this.visionShown
+    const data = this.visionTexture.image.data as Uint8Array
+    const step = real / VISION_FADE
+    const fog = this.vision.mode === 'fog'
+    let changed = false
+    for (let k = 0; k < layer.explored.length; k++) {
+      const goals = [layer.explored[k]!, fog ? layer.visible[k]! : layer.explored[k]!]
+      for (let c = 0; c < 2; c++) {
+        const now = shown[2 * k + c]!
+        const goal = goals[c]!
+        if (now === goal) continue
+        const next = now < goal ? Math.min(goal, now + step) : Math.max(goal, now - step)
+        shown[2 * k + c] = next
+        data[4 * k + c] = Math.round(next * 255)
+        changed = true
+      }
+    }
+    if (changed) this.visionTexture.needsUpdate = true
   }
 
   /** The last network id handed out: units and buildings are numbered as they come */

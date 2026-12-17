@@ -1376,6 +1376,7 @@ function updatePowerLabel() {
 
 onMounted(() => {
   battlefield = markRaw(new Battlefield(stage.value!, 128, 128))
+  battlefield.setVisionMode('fog')
   // dev only: reachable from the browser console (and automated tests)
   if (import.meta.dev) Object.assign(window, { battlefield, players })
   // the original signs over buildings (repair wrench, switched off)

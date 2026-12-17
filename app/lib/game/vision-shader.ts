@@ -63,6 +63,9 @@ void main() {
 }
 `
 
+/** The materials withVision has patched */
+const patched = new WeakSet<THREE.Material>()
+
 /** The fragment shader with its main renamed visionMain, run first by the shroud's and the fog's main */
 export function patchVisionFragment(source: string) {
   const mains = [...source.matchAll(/void\s+main\s*\(\s*\)/g)]
@@ -73,12 +76,13 @@ export function patchVisionFragment(source: string) {
 
 /**
  * Lets a material show the shroud and the fog (once; materials shared by many models
- * are patched once for all). Its own onBeforeCompile (snow on the cliffs …) runs first,
+ * are patched once for all, a clone of one needs it again). Its own onBeforeCompile (snow on the cliffs …) runs first,
  * and its programs stay apart from the material's unpatched ones.
  */
 export function withVision(material: THREE.Material, uniforms: VisionUniforms) {
-  if (material.userData.vision) return
-  material.userData.vision = true
+  // (not a mark in userData: a clone would take it along, but not the patch)
+  if (patched.has(material)) return
+  patched.add(material)
   const before = material.onBeforeCompile.bind(material)
   // three's own key is the source of onBeforeCompile, which is ours from now on: keep the old one's
   const own = Object.prototype.hasOwnProperty.call(material, 'customProgramCacheKey')

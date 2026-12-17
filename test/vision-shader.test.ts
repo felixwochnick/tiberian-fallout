@@ -46,6 +46,17 @@ describe('vision shader', () => {
     expect(material.customProgramCacheKey()).toBe('snow|vision')
   })
 
+  it('patches a clone of a patched material too', () => {
+    const uniforms = visionUniforms()
+    const original = new THREE.MeshStandardMaterial()
+    withVision(original, uniforms)
+    const copy = original.clone()
+    withVision(copy, uniforms)
+    const shader = fakeShader()
+    compile(copy, shader)
+    expect(shader.fragmentShader).toContain('void visionMain()')
+  })
+
   it('keeps materials apart that differ only in their onBeforeCompile', () => {
     const plain = new THREE.MeshStandardMaterial()
     const snowy = new THREE.MeshStandardMaterial()
