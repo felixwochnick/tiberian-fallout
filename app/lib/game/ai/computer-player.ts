@@ -148,9 +148,9 @@ export class ComputerPlayer {
     return length > 0.5 ? { x: (towards.x - home.x) / length, z: (towards.z - home.z) / length } : { x: 1, z: 0 }
   }
 
-  /** Whether a player still has anything on the map */
+  /** Whether a player still has anything on the map (everyone knows, seen or not) */
   private alive(view: PlayerView, owner: Owner) {
-    return view.enemies.structures.some(s => s.owner === owner && !s.wall) || view.enemies.units.some(u => u.owner === owner)
+    return view.opponents.includes(owner)
   }
 
   /** Unfolds its MCV where it stands, or drives it to the nearest place with room first */
@@ -501,7 +501,7 @@ export class ComputerPlayer {
    */
   private chooseEnemy(view: PlayerView, from: Point): Owner | undefined {
     if (this.enemy && this.alive(view, this.enemy)) return this.enemy
-    const owners = [...new Set([...view.enemies.structures.filter(s => !s.wall), ...view.enemies.units].map(t => t.owner))]
+    const owners = [...view.opponents]
     if (!owners.length) return undefined
     const where = (owner: Owner): Point => view.starts.find(s => s.owner === owner)
       ?? middle([...view.enemies.structures, ...view.enemies.units].filter(t => t.owner === owner))
@@ -513,7 +513,8 @@ export class ComputerPlayer {
 
   /**
    * Where to attack an enemy: next to their nearest building (on the hard level their
-   * refineries and factories first), else at their nearest unit
+   * refineries and factories first), else at their nearest unit; seeing nothing of them
+   * (the shroud, the fog), where they started
    */
   private chooseTarget(view: PlayerView, enemy: Owner, from: Point): Point | undefined {
     const economy = [...this.rules.refinery, ...this.rules.factory, ...this.rules.barracks, YARD]
@@ -521,6 +522,7 @@ export class ComputerPlayer {
     const building = view.enemies.structures.filter(s => s.owner === enemy && !s.wall).sort((a, b) => weight(a) - weight(b))[0]
     if (building) return outside(building, from)
     return view.enemies.units.filter(u => u.owner === enemy).sort((a, b) => distance(a, from) - distance(b, from))[0]
+      ?? view.starts.find(s => s.owner === enemy)
   }
 
   /** Repairs its damaged buildings while there is money (RepairDelay= between two) */

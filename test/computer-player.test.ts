@@ -33,7 +33,7 @@ function view(more: Partial<PlayerView> = {}): PlayerView {
   return {
     me: 'ai1', credits: 10000, power: { output: 0, drain: 0 }, buildings: [], production: { units: [] },
     options: GDI, towers: ['GACTWR'], units: [], structures: [], enemies: { units: [], structures: [] }, tiberium: [],
-    starts: [{ owner: 'ai1', x: 20, z: 20 }, { owner: 'player', x: 100, z: 100 }], centre: { x: 60, z: 60 },
+    starts: [{ owner: 'ai1', x: 20, z: 20 }, { owner: 'player', x: 100, z: 100 }], centre: { x: 60, z: 60 }, opponents: ['player'],
     ...more,
   }
 }
@@ -161,6 +161,16 @@ describe('computer player', () => {
       expect(team.length).toBe(16 - DEFAULT_AI_RULES.levels[level]!.guards)
     })
   }
+
+  it('goes for an enemy it cannot see, at their start', () => {
+    const ai = new ComputerPlayer('ai1', 0)
+    const army = Array.from({ length: 16 }, (_, i) => unit('SMECH', 30 + (i % 4), 30 + Math.floor(i / 4)))
+    ai.update(8 * 60 + 10, { observe: () => undefined, order: () => ({ ok: true }) })
+    const sent = of(ai.think(view({ structures: [yard()], units: army }), query()), 'attackMove')
+    expect(sent).toHaveLength(1)
+    const goal = sent[0]!.type === 'attackMove' ? sent[0]! : undefined
+    expect(Math.hypot(goal!.x - 100, goal!.z - 100)).toBeLessThan(3)
+  })
 
   it('gives its orders through the world, as plain data', () => {
     const ai = new ComputerPlayer('ai1', 2)

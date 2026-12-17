@@ -6,7 +6,10 @@ import type { TiberiumPatch } from '../tiberium'
  * production, their own units and buildings, those of the others, the Tiberium. The
  * computer players decide on this alone (see ComputerPlayer) and answer with orders, so
  * they could just as well run where a network match keeps its state (a Colyseus room)
- * as here in the browser. There is no fog of war: every player sees the whole map.
+ * as here in the browser. Under the shroud and the fog they see of the others only
+ * what their own units and buildings see (and the buildings they saw before); like
+ * every player they know where everyone started, where the Tiberium is and who is
+ * still in the game.
  */
 export interface PlayerView {
   /** The player this is for */
@@ -28,8 +31,10 @@ export interface PlayerView {
   /** Their own units and buildings */
   units: SeenUnit[]
   structures: SeenStructure[]
-  /** Everyone else's */
+  /** Everyone else's, as far as they see them (see Battlefield.knows) */
   enemies: { units: SeenUnit[], structures: SeenStructure[] }
+  /** The other players still in the game (anything of theirs on the map), seen or not */
+  opponents: Owner[]
   tiberium: TiberiumPatch[]
   /** Where every player started (world cells) */
   starts: { owner: Owner, x: number, z: number }[]
