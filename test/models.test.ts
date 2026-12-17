@@ -17,6 +17,7 @@ interface Gltf {
   meshes?: { primitives: { mode?: number, indices?: number, attributes: Record<string, number> }[] }[]
   materials?: {
     name?: string
+    alphaMode?: string
     normalTexture?: unknown
     pbrMetallicRoughness?: { baseColorTexture?: unknown, metallicRoughnessTexture?: unknown }
   }[]
@@ -189,6 +190,56 @@ describe('benchmark model contracts', () => {
     expect(
       materials.some(m => Boolean(m.normalTexture || m.pbrMetallicRoughness?.metallicRoughnessTexture)),
     ).toBe(true)
+
+    const tris = triangleCount(model)
+    expect(tris).toBeGreaterThanOrEqual(6000)
+    expect(tris).toBeLessThanOrEqual(14000)
+    expect(byteSize).toBeLessThanOrEqual(2.5 * 1024 * 1024)
+  })
+
+  it('STNK.glb satisfies hybrid PBR, rig, cloak-safety, animation, and budget contracts', () => {
+    const file = 'STNK.glb'
+    const model = gltf(file)
+    const byteSize = statSync(join(MODELS, file)).size
+    const nodeNames = model.nodes.map(n => n.name).filter((n): n is string => Boolean(n))
+    const animNames = (model.animations ?? []).map(a => a.name)
+    const materials = model.materials ?? []
+
+    expect(nodeNames).toEqual(expect.arrayContaining(['Body', 'Turret', 'Cannon', 'FlashL', 'FlashR']))
+    expect(animNames).toEqual(expect.arrayContaining(['Idle', 'Walk', 'Fire']))
+
+    // Turret and Cannon must remain un-keyed so gameplay traverse/elevate works freely
+    const keyedNodes = new Set(
+      (model.animations ?? []).flatMap(clip =>
+        clip.channels.map(ch => model.nodes[ch.target.node]?.name).filter((n): n is string => Boolean(n)),
+      ),
+    )
+    expect(keyedNodes.has('Turret')).toBe(false)
+    expect(keyedNodes.has('Cannon')).toBe(false)
+
+    for (const flashName of ['FlashL', 'FlashR']) {
+      const flash = model.nodes.find(n => n.name === flashName)
+      expect(Math.max(...(flash?.scale ?? [1]))).toBeLessThan(0.01)
+    }
+
+    const body = model.nodes.find(n => n.name === 'Body')
+    expect(body?.translation ?? [0, 0, 0]).toEqual([0, 0, 0])
+
+    const walkSpeeds = model.nodes
+      .map(n => n.extras?.walkSpeed)
+      .filter((v): v is number => typeof v === 'number')
+    expect(walkSpeeds.some(v => v > 0)).toBe(true)
+
+    expect(materials.some(m => (m.name ?? '').startsWith('Remap'))).toBe(true)
+    expect(
+      materials.some(m => Boolean(m.normalTexture || m.pbrMetallicRoughness?.metallicRoughnessTexture)),
+    ).toBe(true)
+
+    // Cloak safety: only additive Glow* materials may use BLEND alphaMode
+    const nonGlowBlend = materials.filter(
+      m => !(m.name ?? '').startsWith('Glow') && m.alphaMode === 'BLEND',
+    )
+    expect(nonGlowBlend).toEqual([])
 
     const tris = triangleCount(model)
     expect(tris).toBeGreaterThanOrEqual(6000)
