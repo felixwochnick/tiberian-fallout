@@ -338,8 +338,8 @@ def _import_prop(glb_path, name, mat_name, max_tris, max_tex_size=768):
     capped textures."""
     col = kit.collection()
     obj = hybrid.import_source(glb_path, name, col)
-    mcv._prepare_pbr_material(obj, mat_name)
-    mcv._decimate_preserve_normals(obj, max_tris)
+    hybrid.prepare_pbr_material(obj, mat_name)
+    hybrid.decimate_to_budget(obj, max_tris)
     hybrid.normalize_textures(obj, max_size=max_tex_size)
     return obj
 
@@ -422,7 +422,7 @@ def right_side(m):
 
     # Hero 3D PBR ventilation shaft & ribbed galvanized hood (louvers face +X outward)
     vent_hood = _import_prop(VENT_HOOD_SRC, 'VentHood', 'CNSTVentHoodPBR', VENT_TRIS, max_tex_size=768)
-    mcv._fit_bounds(
+    hybrid.fit_bounds(
         vent_hood,
         target_x=(0.35, 0.80),
         target_y=(FRONT + 0.18, BACK - 0.08),
@@ -498,7 +498,7 @@ def build_fans(m, ys):
     """Imports ``fan_housing.glb`` once, instances 3× along the right roof slope (sharing one
     PBR material), adds dark backing wells and spinning 8-blade rotors for ``Idle``."""
     proto = _import_prop(FAN_HOUSING_SRC, 'FanHousingProto', 'CNSTFanHousingPBR', FAN_TRIS, max_tex_size=768)
-    mcv._fit_bounds(proto, (-0.145, 0.145), (-0.145, 0.145), (-0.012, 0.056))
+    hybrid.fit_bounds(proto, (-0.145, 0.145), (-0.145, 0.145), (-0.012, 0.056))
 
     a, b = SLOPE[0], SLOPE[1]
     normal = normal_of(a, b)
@@ -506,7 +506,7 @@ def build_fans(m, ys):
     results = []
     for k, y in enumerate(ys):
         centre = a.lerp(b, 0.5) + Vector((0, y, 0)) + normal * 0.006
-        housing = mcv._clone_mesh_obj(proto, f'Fan{k}')
+        housing = hybrid.clone_mesh_obj(proto, f'Fan{k}')
         # Dark recessed vent well inside the hollow octagonal housing so roof doesn't poke through
         well = cylinder(f'FanWell{k}', m['dark'], 0.092, 0.016, (0, 0, 0.006), segments=16, bevel=0)
         housing.location = centre
@@ -540,7 +540,7 @@ def build_chimney(m):
     foot = line[10] + Vector((0.0, BACK - 0.34, -0.06))
     stack_mesh = _import_prop(CHIMNEY_SRC, 'ChimneyMesh', 'CNSTChimneyPBR', CHIMNEY_TRIS, max_tex_size=768)
     # Fit raw dual stack around origin (base at z=0, height ~0.68), secondary pipe slightly forward (-Y)
-    mcv._fit_bounds(stack_mesh, (-0.115, 0.115), (-0.145, 0.145), (0.0, 0.68), yaw_deg=-20.0)
+    hybrid.fit_bounds(stack_mesh, (-0.115, 0.115), (-0.145, 0.145), (0.0, 0.68), yaw_deg=-20.0)
 
     root_chimney = kit.empty('Chimney', foot)
     attach(stack_mesh, root_chimney)

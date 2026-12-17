@@ -10,7 +10,7 @@ import { groundCover, type Prop, scatterProps, type Theater } from './landscape'
 import { Unit } from './unit'
 import { Dropship, type DropshipFlight } from './dropship'
 import { CARGO_SLOTS, type CargoSlot, SLOT_STAGES, TIBERIUM_RIPE, type TiberiumCell, type TiberiumKind } from './tiberium'
-import { applyHouseColour, MODELS, type Side } from './models'
+import { applyHouseColour, materialTextures, MODELS, type Side } from './models'
 import { Effects } from './effects'
 import { SIGN_FPS, type SignFrames, type SignKind } from './signs'
 import { LOCAL_PLAYER, type Owner, ownerOf } from './players'
@@ -2487,6 +2487,7 @@ export class Battlefield {
   /** Loads a model: "Remap" (and its shades) in the house colour, "Glow*" halos shine additively. */
   private async loadModel(url: string, houseColour: number, side: Side = 'gdi') {
     const gltf = await new GLTFLoader().loadAsync(url)
+    const textures = new Set<THREE.Texture>()
     gltf.scene.traverse((node) => {
       const mesh = node as THREE.Mesh
       if (!mesh.isMesh) return
@@ -2496,11 +2497,12 @@ export class Battlefield {
           mat.blending = THREE.AdditiveBlending
           mat.depthWrite = false
         }
-        if (mat.map) this.disposables.push(mat.map)
+        for (const tex of materialTextures(mat)) textures.add(tex)
         this.disposables.push(mat)
       }
       this.disposables.push(mesh.geometry)
     })
+    for (const tex of textures) this.disposables.push(tex)
     return gltf
   }
 
@@ -2968,10 +2970,19 @@ export class Battlefield {
     if (!model) {
       model = new GLTFLoader().loadAsync(url)
       this.unitModels.set(url, model)
-      model.then(gltf => gltf.scene.traverse((node) => {
-        const mesh = node as THREE.Mesh
-        if (mesh.isMesh) this.disposables.push(mesh.geometry)
-      })).catch(() => this.unitModels.delete(url))
+      model.then((gltf) => {
+        const textures = new Set<THREE.Texture>()
+        gltf.scene.traverse((node) => {
+          const mesh = node as THREE.Mesh
+          if (!mesh.isMesh) return
+          this.disposables.push(mesh.geometry)
+          for (const mat of [mesh.material].flat()) {
+            for (const tex of materialTextures(mat)) textures.add(tex)
+            this.disposables.push(mat)
+          }
+        })
+        for (const tex of textures) this.disposables.push(tex)
+      }).catch(() => this.unitModels.delete(url))
     }
     const gltf = await model
     const object = cloneSkinned(gltf.scene)

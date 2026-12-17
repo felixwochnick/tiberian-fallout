@@ -123,35 +123,6 @@ def materials():
     return m
 
 
-def _decimate_preserve_normals(obj, max_tris):
-    """Collapse-decimates ``obj`` to ``max_tris`` while preserving original outward face
-    winding on Rodin PBR sub-assemblies (avoids ``recalc_face_normals`` culling holes)."""
-    for _pass in range(3):
-        obj.data.calc_loop_triangles()
-        current = len(obj.data.loop_triangles)
-        if current <= max_tris:
-            break
-        ratio = max(0.01, min(1.0, (max_tris / current) * (0.98 if _pass > 0 else 1.0)))
-        mod = obj.modifiers.new('DecimateBudget', 'DECIMATE')
-        mod.decimate_type = 'COLLAPSE'
-        mod.use_collapse_triangulate = False
-        mod.ratio = ratio
-        bpy.ops.object.select_all(action='DESELECT')
-        obj.select_set(True)
-        bpy.context.view_layer.objects.active = obj
-        bpy.ops.object.modifier_apply(modifier=mod.name)
-        obj.data.validate(verbose=False)
-
-    bpy.ops.object.select_all(action='DESELECT')
-    obj.select_set(True)
-    bpy.context.view_layer.objects.active = obj
-    bpy.ops.object.shade_smooth_by_angle(angle=math.radians(40))
-    obj.data.validate(verbose=False)
-    obj.data.update()
-    obj.data.calc_loop_triangles()
-    return len(obj.data.loop_triangles)
-
-
 def _raycast_surface(target_obj, origin, direction):
     """Casts a ray onto ``target_obj`` in its local/world space; falls back to closest point."""
     ok, loc, norm, _ = target_obj.ray_cast(Vector(origin), Vector(direction).normalized())
@@ -159,24 +130,6 @@ def _raycast_surface(target_obj, origin, direction):
         return loc, norm.normalized()
     ok2, loc2, norm2, _ = target_obj.closest_point_on_mesh(Vector(origin))
     return (loc2, norm2.normalized()) if ok2 else (Vector(origin), Vector((0, 0, 1)))
-
-
-def _prepare_pbr_material(obj, name):
-    """Renames primary imported PBR material, ensures opaque rendering & backface culling."""
-    if not obj.data.materials or obj.data.materials[0] is None:
-        return
-    mat = obj.data.materials[0]
-    mat.name = name
-    mat.use_backface_culling = True
-    mat.surface_render_method = 'DITHERED'
-    if mat.node_tree:
-        bsdf = mat.node_tree.nodes.get('Principled BSDF')
-        if bsdf:
-            alpha = bsdf.inputs.get('Alpha')
-            if alpha:
-                for link in list(alpha.links):
-                    mat.node_tree.links.remove(link)
-                alpha.default_value = 1.0
 
 
 def _bisect_box(obj, y_min=None, y_max=None, z_min=None, z_max=None, cap_mat=None):
@@ -225,66 +178,6 @@ def _bisect_box(obj, y_min=None, y_max=None, z_min=None, z_max=None, cap_mat=Non
     return obj
 
 
-def _fit_bounds(obj, target_x, target_y, target_z, mirror_x=False, mirror_y=False, yaw_deg=0.0):
-    """Applies optional yaw/mirroring and maps mesh bounds onto target (min, max) ranges."""
-    mesh = obj.data
-    if yaw_deg:
-        mesh.transform(Matrix.Rotation(math.radians(yaw_deg), 4, 'Z'))
-    if mirror_x or mirror_y:
-        sx = -1.0 if mirror_x else 1.0
-        sy = -1.0 if mirror_y else 1.0
-        mesh.transform(Matrix.Diagonal((sx, sy, 1.0, 1.0)))
-        if mirror_x ^ mirror_y:
-            bm = bmesh.new()
-            bm.from_mesh(mesh)
-            bmesh.ops.reverse_faces(bm, faces=bm.faces)
-            bm.to_mesh(mesh)
-            bm.free()
-
-    vs = mesh.vertices
-    xs = [v.co.x for v in vs]
-    ys = [v.co.y for v in vs]
-    zs = [v.co.z for v in vs]
-    cur = ((min(xs), max(xs)), (min(ys), max(ys)), (min(zs), max(zs)))
-    tgt = (target_x, target_y, target_z)
-
-    scale = [
-        (t1 - t0) / max(c1 - c0, 1e-6)
-        for (c0, c1), (t0, t1) in zip(cur, tgt)
-    ]
-    shift = [
-        t0 - c0 * s
-        for (c0, _c1), (t0, _t1), s in zip(cur, tgt, scale)
-    ]
-    mat = Matrix.Translation(shift) @ Matrix.Diagonal((scale[0], scale[1], scale[2], 1.0))
-    mesh.transform(mat)
-    mesh.update()
-    return obj
-
-
-def _clone_mesh_obj(src_obj, name, mirror_x=False, mirror_y=False, translate=(0, 0, 0)):
-    """Clones ``src_obj`` sharing its PBR material, with optional mirroring & translation."""
-    col = kit.collection()
-    mesh = src_obj.data.copy()
-    mesh.name = name
-    sx = -1.0 if mirror_x else 1.0
-    sy = -1.0 if mirror_y else 1.0
-    if mirror_x or mirror_y:
-        mesh.transform(Matrix.Diagonal((sx, sy, 1.0, 1.0)))
-        if mirror_x ^ mirror_y:
-            bm = bmesh.new()
-            bm.from_mesh(mesh)
-            bmesh.ops.reverse_faces(bm, faces=bm.faces)
-            bm.to_mesh(mesh)
-            bm.free()
-    if any(translate):
-        mesh.transform(Matrix.Translation(translate))
-    mesh.update()
-    obj = bpy.data.objects.new(name, mesh)
-    col.objects.link(obj)
-    return obj
-
-
 def wheel(m, name, centre):
     """A spoked road wheel turning about X, protruding cleanly under the track pod skirt."""
     s = 1 if centre.x > 0 else -1
@@ -311,11 +204,11 @@ def _build_pods(m, p, max_tex_size=1024):
     mirrored corner track pods sharing one PBR material."""
     col = kit.collection()
     proto = hybrid.import_source(POD_SRC, f'{p}PodProto', col)
-    _prepare_pbr_material(proto, 'MCVPodPBR')
-    _decimate_preserve_normals(proto, POD_TRIS)
+    hybrid.prepare_pbr_material(proto, 'MCVPodPBR')
+    hybrid.decimate_to_budget(proto, POD_TRIS)
     hybrid.normalize_textures(proto, max_size=max_tex_size)
     # Normalize prototype centered at origin in X/Y, ground at Z=0, front nose along -Y
-    _fit_bounds(proto, (-0.122, 0.122), (-0.285, 0.285), (0.0, 0.295))
+    hybrid.fit_bounds(proto, (-0.122, 0.122), (-0.285, 0.285), (0.0, 0.295))
 
     pods_front, pods_rear = [], []
     pod_center_x = 0.445
@@ -323,7 +216,7 @@ def _build_pods(m, p, max_tex_size=1024):
         is_rear = yc > 0
         for s in (-1, 1):
             tag = ('Rear' if is_rear else 'Front') + ('R' if s > 0 else 'L')
-            obj = _clone_mesh_obj(
+            obj = hybrid.clone_mesh_obj(
                 proto,
                 f'{p}Pod{tag}',
                 mirror_x=(s < 0),
@@ -343,10 +236,10 @@ def _build_front_hull(m, p, max_tex_size=1024):
     front = hybrid.import_source(FRONT_SRC, f'{p}HullFront', col)
     # Trim extra rear flat section (y > 0.45) and low dangling hubs (z < -0.27)
     _bisect_box(front, y_max=0.45, z_min=-0.27, cap_mat=m['steel'])
-    _prepare_pbr_material(front, 'MCVFrontPBR')
-    _decimate_preserve_normals(front, FRONT_TRIS)
+    hybrid.prepare_pbr_material(front, 'MCVFrontPBR')
+    hybrid.decimate_to_budget(front, FRONT_TRIS)
     hybrid.normalize_textures(front, max_size=max_tex_size)
-    _fit_bounds(front, (-0.365, 0.365), (-0.755, SPLIT + 0.005), (0.065, 0.495))
+    hybrid.fit_bounds(front, (-0.365, 0.365), (-0.755, SPLIT + 0.005), (0.065, 0.495))
     return front
 
 
@@ -357,11 +250,11 @@ def _build_rear_hull(m, p, max_tex_size=1024):
     rear = hybrid.import_source(REAR_SRC, f'{p}HullRear', col)
     # Trim tall bulkhead wall at raw y > 0.44 before Y-mirroring
     _bisect_box(rear, y_max=0.44, cap_mat=m['steel'])
-    _prepare_pbr_material(rear, 'MCVRearPBR')
-    _decimate_preserve_normals(rear, REAR_TRIS)
+    hybrid.prepare_pbr_material(rear, 'MCVRearPBR')
+    hybrid.decimate_to_budget(rear, REAR_TRIS)
     hybrid.normalize_textures(rear, max_size=max_tex_size)
     # Mirror Y: raw engine deck (-Y) moves to rear (+Y), turntable stays on -X, canopy stays on +X
-    _fit_bounds(rear, (-0.365, 0.365), (SPLIT - 0.005, 0.755), (0.065, 0.505), mirror_y=True)
+    hybrid.fit_bounds(rear, (-0.365, 0.365), (SPLIT - 0.005, 0.755), (0.065, 0.505), mirror_y=True)
     return rear
 
 
@@ -370,8 +263,8 @@ def _build_boom(m, p, max_tex_size=1024):
     tip to ``(0, -BOOM_LENGTH, 0)``, places object origin at ``BOOM_PIVOT``."""
     col = kit.collection()
     boom_obj = hybrid.import_source(BOOM_SRC, f'{p}Boom', col)
-    _prepare_pbr_material(boom_obj, 'MCVBoomPBR')
-    _decimate_preserve_normals(boom_obj, BOOM_TRIS)
+    hybrid.prepare_pbr_material(boom_obj, 'MCVBoomPBR')
+    hybrid.decimate_to_budget(boom_obj, BOOM_TRIS)
     hybrid.normalize_textures(boom_obj, max_size=max_tex_size)
 
     # Raw boom: pivot pin is at y_raw ~= -0.84 (heel -0.95), pulley tip at y_raw ~= +0.88 (front +0.95).

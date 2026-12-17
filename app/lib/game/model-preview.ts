@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import { applyHouseColour } from './models'
+import { applyHouseColour, materialTextures } from './models'
 import { createBattlefieldEnvironment, ENVIRONMENT_INTENSITY, TONE_MAPPING_EXPOSURE } from './environment'
 
 /**
@@ -120,11 +120,18 @@ export async function previewModel(canvas: HTMLCanvasElement, url: string, house
   }
   return () => {
     previews.delete(preview)
+    const textures = new Set<THREE.Texture>()
+    const materials = new Set<THREE.Material>()
     model.traverse((node) => {
       const mesh = node as THREE.Mesh
       if (!mesh.isMesh) return
       mesh.geometry.dispose()
-      for (const mat of [mesh.material].flat()) mat.dispose()
+      for (const mat of [mesh.material].flat()) {
+        for (const tex of materialTextures(mat)) textures.add(tex)
+        materials.add(mat)
+      }
     })
+    for (const tex of textures) tex.dispose()
+    for (const mat of materials) mat.dispose()
   }
 }

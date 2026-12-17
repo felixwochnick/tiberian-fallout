@@ -154,42 +154,155 @@ def normalize_mesh(
     return obj
 
 
-def decimate_to_budget(obj: bpy.types.Object, max_tris: int) -> int:
+def decimate_to_budget(
+    obj: bpy.types.Object,
+    max_tris: int,
+    recalc_normals: bool = False,
+) -> int:
     """Applies a collapse DECIMATE modifier when triangulated face count exceeds
-    ``max_tris``, preserving UVs and recalculating clean auto-smooth normals.
+    ``max_tris``, preserving UVs and original outward face winding by default.
+    Pass ``recalc_normals=True`` only for closed, manifold meshes where
+    ``bmesh.ops.recalc_face_normals`` cannot flip open-shell Rodin panels.
     """
     if obj.type != 'MESH':
         raise ValueError(f'decimate_to_budget expects a mesh object, got {obj.name}')
 
     current = _tri_count(obj.data)
-    if current <= max_tris:
-        return current
+    if current > max_tris:
+        # Ensure object is linked to the active view layer before running operators.
+        for _pass in range(3):
+            current = _tri_count(obj.data)
+            if current <= max_tris:
+                break
+            ratio = max(0.01, min(1.0, (max_tris / current) * (0.98 if _pass > 0 else 1.0)))
+            mod = obj.modifiers.new('DecimateBudget', 'DECIMATE')
+            mod.decimate_type = 'COLLAPSE'
+            mod.use_collapse_triangulate = False
+            mod.ratio = ratio
+            _select_only([obj], active=obj)
+            bpy.ops.object.modifier_apply(modifier=mod.name)
+            obj.data.validate(verbose=False)
 
-    # Ensure object is linked to the active view layer before running operators.
-    for _pass in range(3):
-        current = _tri_count(obj.data)
-        if current <= max_tris:
-            break
-        ratio = max(0.01, min(1.0, (max_tris / current) * (0.98 if _pass > 0 else 1.0)))
-        mod = obj.modifiers.new('DecimateBudget', 'DECIMATE')
-        mod.decimate_type = 'COLLAPSE'
-        mod.use_collapse_triangulate = False
-        mod.ratio = ratio
-        _select_only([obj], active=obj)
-        bpy.ops.object.modifier_apply(modifier=mod.name)
-        obj.data.validate(verbose=False)
-
-    bm = bmesh.new()
-    bm.from_mesh(obj.data)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    bm.to_mesh(obj.data)
-    bm.free()
+    if recalc_normals:
+        bm = bmesh.new()
+        bm.from_mesh(obj.data)
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        bm.to_mesh(obj.data)
+        bm.free()
 
     _select_only([obj], active=obj)
     bpy.ops.object.shade_smooth_by_angle(angle=math.radians(40))
     obj.data.validate(verbose=False)
     obj.data.update()
     return _tri_count(obj.data)
+
+
+def prepare_pbr_material(
+    obj: bpy.types.Object,
+    name: str,
+    nod_colour: str | None = None,
+) -> bpy.types.Material | None:
+    """Renames the primary imported PBR material, enforces opaque ``DITHERED``
+    rendering and backface culling, strips stray Alpha links, and optionally sets
+    ``mat['nodColour']`` so Nod house tinting preserves baked dark PBR textures.
+    """
+    if not obj.data.materials or obj.data.materials[0] is None:
+        return None
+    mat = obj.data.materials[0]
+    mat.name = name
+    mat.use_backface_culling = True
+    mat.surface_render_method = 'DITHERED'
+    if nod_colour is not None:
+        mat['nodColour'] = nod_colour
+    if mat.use_nodes and mat.node_tree:
+        bsdf = mat.node_tree.nodes.get('Principled BSDF')
+        if bsdf:
+            alpha = bsdf.inputs.get('Alpha')
+            if alpha:
+                for link in list(alpha.links):
+                    mat.node_tree.links.remove(link)
+                alpha.default_value = 1.0
+    return mat
+
+
+def fit_bounds(
+    obj: bpy.types.Object,
+    target_x: tuple[float, float],
+    target_y: tuple[float, float],
+    target_z: tuple[float, float],
+    mirror_x: bool = False,
+    mirror_y: bool = False,
+    yaw_deg: float = 0.0,
+) -> bpy.types.Object:
+    """Applies optional Z yaw and X/Y mirroring (reversing face winding on odd mirrors)
+    and maps mesh vertex bounds onto target ``(min, max)`` ranges per axis.
+    """
+    mesh = obj.data
+    if yaw_deg:
+        mesh.transform(Matrix.Rotation(math.radians(yaw_deg), 4, 'Z'))
+    if mirror_x or mirror_y:
+        sx = -1.0 if mirror_x else 1.0
+        sy = -1.0 if mirror_y else 1.0
+        mesh.transform(Matrix.Diagonal((sx, sy, 1.0, 1.0)))
+        if mirror_x ^ mirror_y:
+            bm = bmesh.new()
+            bm.from_mesh(mesh)
+            bmesh.ops.reverse_faces(bm, faces=bm.faces)
+            bm.to_mesh(mesh)
+            bm.free()
+
+    vs = mesh.vertices
+    xs = [v.co.x for v in vs]
+    ys = [v.co.y for v in vs]
+    zs = [v.co.z for v in vs]
+    cur = ((min(xs), max(xs)), (min(ys), max(ys)), (min(zs), max(zs)))
+    tgt = (target_x, target_y, target_z)
+
+    scale = [
+        (t1 - t0) / max(c1 - c0, 1e-6)
+        for (c0, c1), (t0, t1) in zip(cur, tgt)
+    ]
+    shift = [
+        t0 - c0 * s
+        for (c0, _c1), (t0, _t1), s in zip(cur, tgt, scale)
+    ]
+    mat = Matrix.Translation(shift) @ Matrix.Diagonal((scale[0], scale[1], scale[2], 1.0))
+    mesh.transform(mat)
+    mesh.update()
+    return obj
+
+
+def clone_mesh_obj(
+    src_obj: bpy.types.Object,
+    name: str,
+    mirror_x: bool = False,
+    mirror_y: bool = False,
+    translate: tuple[float, float, float] = (0.0, 0.0, 0.0),
+    collection=None,
+) -> bpy.types.Object:
+    """Clones ``src_obj`` sharing its PBR materials, with optional mirroring (reversing
+    face winding on odd mirrors) and translation, linked to ``collection`` (defaulting to
+    ``kit.collection()``).
+    """
+    col = collection or kit.collection()
+    mesh = src_obj.data.copy()
+    mesh.name = name
+    sx = -1.0 if mirror_x else 1.0
+    sy = -1.0 if mirror_y else 1.0
+    if mirror_x or mirror_y:
+        mesh.transform(Matrix.Diagonal((sx, sy, 1.0, 1.0)))
+        if mirror_x ^ mirror_y:
+            bm = bmesh.new()
+            bm.from_mesh(mesh)
+            bmesh.ops.reverse_faces(bm, faces=bm.faces)
+            bm.to_mesh(mesh)
+            bm.free()
+    if any(translate):
+        mesh.transform(Matrix.Translation(translate))
+    mesh.update()
+    obj = bpy.data.objects.new(name, mesh)
+    col.objects.link(obj)
+    return obj
 
 
 def normalize_textures(obj: bpy.types.Object, max_size: int = 1024) -> None:

@@ -114,56 +114,6 @@ def _raycast_surface(target_obj, origin, direction):
     return (loc2, norm2.normalized()) if ok2 else (Vector(origin), UP.copy())
 
 
-def _decimate_preserve_normals(obj, max_tris):
-    """Collapse-decimates ``obj`` to ``max_tris`` while preserving original outward face
-    winding on open/non-manifold PBR sub-assemblies (avoids ``recalc_face_normals`` flips)."""
-    obj.data.calc_loop_triangles()
-    for _pass in range(3):
-        obj.data.calc_loop_triangles()
-        current = len(obj.data.loop_triangles)
-        if current <= max_tris:
-            break
-        ratio = max(0.01, min(1.0, (max_tris / current) * (0.98 if _pass > 0 else 1.0)))
-        mod = obj.modifiers.new('DecimateBudget', 'DECIMATE')
-        mod.decimate_type = 'COLLAPSE'
-        mod.use_collapse_triangulate = False
-        mod.ratio = ratio
-        bpy.ops.object.select_all(action='DESELECT')
-        obj.select_set(True)
-        bpy.context.view_layer.objects.active = obj
-        bpy.ops.object.modifier_apply(modifier=mod.name)
-        obj.data.validate(verbose=False)
-
-    bpy.ops.object.select_all(action='DESELECT')
-    obj.select_set(True)
-    bpy.context.view_layer.objects.active = obj
-    bpy.ops.object.shade_smooth_by_angle(angle=math.radians(40))
-    obj.data.validate(verbose=False)
-    obj.data.update()
-    obj.data.calc_loop_triangles()
-    return len(obj.data.loop_triangles)
-
-
-def _prepare_pbr_material(obj, name):
-    """Renames primary imported PBR material, enforces opaque rendering, enables
-    backface culling, and sets ``nodColour = '#ffffff'`` so house tints preserve textures."""
-    if not obj.data.materials or obj.data.materials[0] is None:
-        return
-    mat = obj.data.materials[0]
-    mat.name = name
-    mat.use_backface_culling = True
-    mat.surface_render_method = 'DITHERED'
-    mat['nodColour'] = '#ffffff'
-    if mat.use_nodes and mat.node_tree:
-        bsdf = mat.node_tree.nodes.get('Principled BSDF')
-        if bsdf:
-            alpha = bsdf.inputs.get('Alpha')
-            if alpha:
-                for link in list(alpha.links):
-                    mat.node_tree.links.remove(link)
-                alpha.default_value = 1.0
-
-
 def _materials():
     """Creates Nod dark steel, baked concrete, Remap*, Lamp*, and additive Glow* materials."""
     m = nb.materials()
@@ -319,8 +269,8 @@ def build_dome(m):
         @ Matrix.Rotation(math.radians(-45.0), 4, 'Z')
     )
     dome.data.update()
-    _prepare_pbr_material(dome, 'NodDomePBR')
-    _decimate_preserve_normals(dome, DOME_TRIS)
+    hybrid.prepare_pbr_material(dome, 'NodDomePBR', nod_colour='#ffffff')
+    hybrid.decimate_to_budget(dome, DOME_TRIS)
     hybrid.normalize_textures(dome, max_size=1024)
 
     details = []
@@ -447,7 +397,7 @@ def build_blade(m, dome_obj):
     ``RemapTrim`` edge onto the decimated mesh, and attaches the sprung hydraulic strut."""
     col = kit.collection()
     shell = hybrid.import_source(BLADE_SRC, 'BladeShell', col)
-    _prepare_pbr_material(shell, 'NodBladePBR')
+    hybrid.prepare_pbr_material(shell, 'NodBladePBR', nod_colour='#ffffff')
     _remap_blade_arc(shell)
 
     # Sample the smooth inner-upper bevel lip at a uniform radial offset from r_min (no stepped shield elbow)
@@ -473,7 +423,7 @@ def build_blade(m, dome_obj):
         pick = band[min(len(band) - 1, int(len(band) * 0.88))]
         raw_guide.append((t, ang, math.hypot(pick.x - C.x, pick.y - C.y), pick.z))
 
-    _decimate_preserve_normals(shell, BLADE_TRIS)
+    hybrid.decimate_to_budget(shell, BLADE_TRIS)
     hybrid.normalize_textures(shell, max_size=1024)
 
     parts = [shell]
@@ -561,8 +511,8 @@ def build_shaft(m):
         @ Matrix.Translation((0.0, 0.0, -SHAFT_RAW_ZMIN))
     )
     shaft.data.update()
-    _prepare_pbr_material(shaft, 'NodShaftPBR')
-    _decimate_preserve_normals(shaft, SHAFT_TRIS)
+    hybrid.prepare_pbr_material(shaft, 'NodShaftPBR', nod_colour='#ffffff')
+    hybrid.decimate_to_budget(shaft, SHAFT_TRIS)
     hybrid.normalize_textures(shaft, max_size=1024)
 
     # Flush RemapTrim side/back inlays at mid-collar & head crown (raycast onto shaft sides)

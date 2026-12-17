@@ -8,7 +8,7 @@
 
 **Tech Stack:** TypeScript, Nuxt 4, Three.js (`0.186.1`), Vitest, Blender 5.x (`bpy`/`bmesh`), Higgsfield MCP (`generate_image`, `generate_3d`), Chromium MCP (`tiberian-fallout`).
 
-**Spec:** [2026-12-17-tiberian-sun-model-upgrade-design.md](file:///home/felix/.gemini/antigravity-cli/worktrees/tiberian-fallout/tiberian_sun_models/docs/superpowers/specs/2026-12-17-tiberian-sun-model-upgrade-design.md)
+**Spec:** [2026-12-17-tiberian-sun-model-upgrade-design.md](../specs/2026-12-17-tiberian-sun-model-upgrade-design.md)
 
 ## Global Constraints
 

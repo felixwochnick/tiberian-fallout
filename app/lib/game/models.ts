@@ -173,3 +173,25 @@ export function applyHouseColour(mat: THREE.MeshStandardMaterial, houseColour: n
   }
   mat.color.setHSL(h, saturation, THREE.MathUtils.lerp(lightness, (low + high) / 2, LIGHT_CAMO_BRIGHTENING), THREE.SRGBColorSpace)
 }
+
+const MATERIAL_TEXTURE_SLOTS = [
+  'map',
+  'normalMap',
+  'roughnessMap',
+  'metalnessMap',
+  'emissiveMap',
+  'aoMap',
+  'bumpMap',
+  'alphaMap',
+] as const
+
+/** Returns every distinct texture attached to a material's PBR map slots (deduplicated, e.g. shared roughness/metalness maps). */
+export function materialTextures(mat: THREE.Material): THREE.Texture[] {
+  const textures = new Set<THREE.Texture>()
+  const record = mat as unknown as Record<string, unknown>
+  for (const slot of MATERIAL_TEXTURE_SLOTS) {
+    const value = record[slot]
+    if (value instanceof THREE.Texture) textures.add(value)
+  }
+  return [...textures]
+}

@@ -1,8 +1,8 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import * as THREE from 'three'
-import { describe, expect, it } from 'vitest'
-import { applyHouseColour } from '../app/lib/game/models'
+import { describe, expect, it, vi } from 'vitest'
+import { applyHouseColour, materialTextures } from '../app/lib/game/models'
 
 /**
  * The clips of a building play at the same time: Build holds its last frame, Idle loops
@@ -140,6 +140,45 @@ describe('applyHouseColour', () => {
     shaded.userData = { remapLightness: 0.7, remapSaturation: 0.5, remapLuminance: 0.45 }
     applyHouseColour(shaded, 0xd8b43a, 'gdi')
     expect(shaded.color.getHex()).not.toBe(0xffffff)
+  })
+})
+
+describe('materialTextures', () => {
+  it('collects all attached PBR maps and deduplicates shared roughness/metalness textures', () => {
+    const map = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1)
+    const normalMap = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1)
+    const metallicRoughness = new THREE.DataTexture(new Uint8Array([180, 200, 120, 255]), 1, 1)
+    const emissiveMap = new THREE.DataTexture(new Uint8Array([255, 0, 0, 255]), 1, 1)
+    const aoMap = new THREE.DataTexture(new Uint8Array([220, 220, 220, 255]), 1, 1)
+    const bumpMap = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1)
+    const alphaMap = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1)
+
+    const mat = new THREE.MeshStandardMaterial({
+      map,
+      normalMap,
+      roughnessMap: metallicRoughness,
+      metalnessMap: metallicRoughness,
+      emissiveMap,
+      aoMap,
+      bumpMap,
+      alphaMap,
+    })
+
+    const collected = materialTextures(mat)
+    expect(collected).toHaveLength(7)
+    expect(collected).toEqual(expect.arrayContaining([
+      map,
+      normalMap,
+      metallicRoughness,
+      emissiveMap,
+      aoMap,
+      bumpMap,
+      alphaMap,
+    ]))
+
+    const spies = collected.map(tex => vi.spyOn(tex, 'dispose'))
+    for (const tex of collected) tex.dispose()
+    for (const spy of spies) expect(spy).toHaveBeenCalledTimes(1)
   })
 })
 

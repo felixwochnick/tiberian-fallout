@@ -2,7 +2,7 @@
 
 **Branch:** `tiberian_sun_models`  
 **Zielstandard:** *Command & Conquer: Tiberian Sun* (1999) × Totem Arts *Firestorm* (PBR Hard-Surface)  
-**Bezug:** [Visuelles Referenz-Dossier](file:///home/felix/.gemini/antigravity-cli/worktrees/tiberian-fallout/tiberian_sun_models/docs/superpowers/references/benchmark-references.md) · [Design-Spezifikation](file:///home/felix/.gemini/antigravity-cli/worktrees/tiberian-fallout/tiberian_sun_models/docs/superpowers/specs/2026-12-17-tiberian-sun-model-upgrade-design.md)
+**Bezug:** [Visuelles Referenz-Dossier](./benchmark-references.md) · [Design-Spezifikation](../specs/2026-12-17-tiberian-sun-model-upgrade-design.md)
 
 Dieses Playbook dokumentiert die finalen Metriken und die In-Game-Verifikation der fünf Benchmark-Modelle (`MMCH`, `STNK`, `NAOBEL`, `MCV`, `GACNST`), die bewährten Higgsfield- und Blender-Rezepte, die technischen Fallstricke aus den Tasks 5–8 sowie die empfohlene Paketreihenfolge für den Rollout der verbleibenden 85 Spiel- und Umweltmodelle nach Abnahme.
 
@@ -10,7 +10,7 @@ Dieses Playbook dokumentiert die finalen Metriken und die In-Game-Verifikation d
 
 ## 1. Finale Benchmark-Metriken (5/5 abgeschlossen)
 
-Alle fünf Modelle erfüllen die Dreiecks-, Textur-, Dateigrößen-, Rigging- und Animationsverträge (`pnpm test` inkl. `test/models.test.ts` und `test/environment.test.ts`: **310 bestanden, 6 übersprungen**; `NUXT_TELEMETRY_DISABLED=1 pnpm typecheck`: **0 Fehler**).
+Alle fünf Modelle erfüllen die Dreiecks-, Textur-, Dateigrößen-, Rigging- und Animationsverträge (`pnpm test` inkl. `test/models.test.ts` und `test/environment.test.ts`: **311 bestanden, 6 übersprungen**; `NUXT_TELEMETRY_DISABLED=1 pnpm typecheck`: **0 Fehler**).
 
 | Modell | Rolle | Dreiecke | Budget | GLB-Größe | Budget | Texturen (glTF) | Clips | Higgsfield-Pipeline |
 |---|---|---:|---|---:|---|---|---|---|
@@ -77,7 +77,7 @@ Die visuelle Abnahme erfolgte in Chromium (1280×840) gegen den laufenden Nuxt-D
 Diese acht konkreten Stolpersteine traten in den Benchmark-Tasks auf und sollten bei jedem Folgemodell von Anfang an vermieden werden:
 
 1. **Keine `recalc_face_normals()` auf Rodin-Meshes (`NAOBEL`, `MCV`, `GACNST`):**
-   - `hybrid.decimate_to_budget()` darf bei offenen/nicht-mannigfaltigen Rodin-Meshes kein `bmesh.ops.recalc_face_normals` ausführen — sonst kippen einzelne Paneele nach innen und erzeugen bei `use_backface_culling = True` Löcher. Stattdessen Collapse-Decimate mit Erhalt der Original-Normalen (`_decimate_preserve_normals`) verwenden; beim Spiegeln (`scale.x = -1`) nur gezielt die Windung der gespiegelten Kopie umkehren.
+   - `hybrid.decimate_to_budget(obj, max_tris, recalc_normals=False)` bewahrt standardmäßig die originale Außenwindung offener/nicht-mannigfaltiger Rodin-Meshes (ohne `bmesh.ops.recalc_face_normals`, das bei `use_backface_culling = True` Löcher aufreißt). Für PBR-Material-Vorbereitung, Bounding-Box-Anpassung und gespiegelte Klone stehen in `blender/hybrid.py` die gemeinsamen Helfer `hybrid.prepare_pbr_material()`, `hybrid.fit_bounds()` und `hybrid.clone_mesh_obj()` bereit (beim ungeraden Spiegeln wird gezielt nur die Windung der gespiegelten Kopie umgekehrt).
 2. **Deterministischer Rest-Pose-Export *vor* `--preview` (`MMCH`, `STNK`, `NAOBEL`, `GACNST`):**
    - Blender exportiert aktive NLA-Posen mit, wenn sie nicht stummgeschaltet sind, und `--preview` verändert sonst den Exportzustand. **Pflichtablauf:** Alle NLA-Tracks stummschalten → exakte Rest-Pose setzen (`Flash`/`ChargeGlow` auf `0.001`, Gebäude auf `BUILD_END`, `Body` auf `(0,0,0)`) → `view_layer.update()` → `.blend` speichern & `.glb` mit `export_current_frame=True` und `export_image_format='WEBP'` exportieren → erst danach optionale Previews rendern.
 3. **`rotation_mode = 'XYZ'` nach jedem glTF-Import setzen (`MCV`, `GACNST`):**
@@ -95,7 +95,7 @@ Diese acht konkreten Stolpersteine traten in den Benchmark-Tasks auf und sollten
    - Bewegliche Teile (z. B. `HatchMount`) immer **vor** dem Setzen der Keyframes parenten, sonst verschieben sich lokale Startpositionen.
 8. **Shared-Geometry-Vertrag, Git LFS & `.blend1`-Hygiene:**
    - Wo ein Fahrzeug sich in ein Gebäude entfaltet (`MCV` → `GACNST`, später auch `MOBWARG` → `GAWEAP` / `MOBWARN` → `NAWEAP`), eine gemeinsame Python-Funktion exportieren und Frame-0-Bounding-Box-Kontinuität automatisiert per Assert prüfen (`max_delta ≤ 0.02`).
-   - Vor jedem Commit `git lfs version` prüfen, `.blend1`-Backupdateien löschen und `hybrid.check_glb_budget()` + `pnpm test && NUXT_TELEMETRY_DISABLED=1 pnpm typecheck` laufen lassen.
+   - `.gitattributes` trackt sowohl `*.blend` als auch `blender/sources/**` über Git LFS. Vor jedem Commit `git lfs version` prüfen, `.blend1`-Backupdateien löschen und `hybrid.check_glb_budget()` + `pnpm test && NUXT_TELEMETRY_DISABLED=1 pnpm typecheck` laufen lassen.
 
 ---
 
@@ -118,4 +118,4 @@ In `public/models/` liegen insgesamt 91 GLBs (5 abgeschlossene Benchmarks + 81 w
 1. **Contract-Test zuerst (RED → GREEN):** Jedes Paket erweitert `test/models.test.ts` um die Pflicht-Nodes, Clips, PBR-Maps und Budget-Obergrenzen.
 2. **Blender-Preview-Abnahme:** Mehrwinkel-EEVEE-Check (`idle`, `walk`/`build`, `fire`) vor dem Commit.
 3. **In-Game-Stichprobe in Chromium:** `/dev/catalog` + `/skirmish` (`temperate` & `snow`) in mindestens zwei Hausfarben (z. B. GDI Gold/Blau, Nod Rot/Gold) mit 0 Konsolenfehlern.
-4. **Automatisierte Gates:** `pnpm test && NUXT_TELEMETRY_DISABLED=1 pnpm typecheck` grün, Git-LFS-Tracking für `.blend` aktiv, ein thematischer Commit pro Modell oder Kleingruppe.
+4. **Automatisierte Gates:** `pnpm test && NUXT_TELEMETRY_DISABLED=1 pnpm typecheck` grün, Git-LFS-Tracking für `*.blend` und `blender/sources/**` aktiv (`.gitattributes`), ein thematischer Commit pro Modell oder Kleingruppe.
