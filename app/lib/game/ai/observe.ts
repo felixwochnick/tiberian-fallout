@@ -26,6 +26,8 @@ export function observe(battlefield: Battlefield, combat: Combat, player: MatchP
   for (const { object } of battlefield.units) {
     // under the ground, inside a transport or hanging under a carryall: not to be seen
     if (object.userData.dead || object.userData.underground || object.userData.carried || !object.parent) continue
+    // under the shroud or in the fog
+    if (!battlefield.knows(player.id, object)) continue
     const info = infoOf(object)
     const unit = object.userData.unit as Unit
     const seen: SeenUnit = {
@@ -47,7 +49,7 @@ export function observe(battlefield: Battlefield, combat: Combat, player: MatchP
   const enemyStructures: SeenStructure[] = []
   for (const object of battlefield.structureObjects) {
     const f = object.userData.footprint as { x: number, z: number, w: number, h: number } | undefined
-    if (object.userData.dead || !f || object.userData.owner === 'neutral') continue
+    if (object.userData.dead || !f || object.userData.owner === 'neutral' || !battlefield.knows(player.id, object)) continue
     const gun = object.userData.gun as THREE.Object3D | true | undefined
     const seen: SeenStructure = {
       id: object.userData.netId,
@@ -81,6 +83,7 @@ export function observe(battlefield: Battlefield, combat: Combat, player: MatchP
       units,
       structures,
       enemies: { units: enemyUnits, structures: enemyStructures },
+      opponents: opponents(battlefield, player, players),
       tiberium: tiberiumPatches(battlefield.tiberiumCells),
       starts: players.filter(p => p.start).map(p => ({ owner: p.id, x: round(p.start!.x), z: round(p.start!.z) })),
       centre: { x: round(battlefield.centre.x), z: round(battlefield.centre.z) },
@@ -106,6 +109,16 @@ export function observe(battlefield: Battlefield, combat: Combat, player: MatchP
       },
     },
   }
+}
+
+/** The other players with anything left on the map (walls aside): everyone knows who is beaten */
+function opponents(battlefield: Battlefield, player: MatchPlayer, players: MatchPlayer[]) {
+  const left = new Set<string>()
+  for (const { object } of battlefield.units) if (!object.userData.dead) left.add(ownerOf(object))
+  for (const object of battlefield.structureObjects) {
+    if (!object.userData.dead && !WALLS.has(object.userData.id)) left.add(ownerOf(object))
+  }
+  return players.map(p => p.id).filter(id => id !== player.id && left.has(id))
 }
 
 /** A build option as the computer player weighs it */

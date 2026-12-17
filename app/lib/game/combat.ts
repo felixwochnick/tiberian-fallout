@@ -197,6 +197,11 @@ export class Combat {
     battlefield.crusher = object => !!infoOf(object)?.crusher
     // units move at their Speed=
     battlefield.speedOf = object => infoOf(object)?.speed || undefined
+    // they uncover the shroud as far as they see (Sight=); the subterranean ones keep out of it (MoveToShroud=no)
+    battlefield.sightOf = object => infoOf(object)?.sight
+    battlefield.shroudShy = object => infoOf(object)?.moveToShroud === false
+    // shells, rockets and grenades are not seen in the fog (see withVision)
+    for (const material of [this.shellMaterial, this.rocketMaterial, this.grenadeMaterial]) material.userData.visionLive = true
   }
 
   /** Hit points left of an object, starting at its Strength= */
@@ -235,6 +240,8 @@ export class Combat {
    */
   private targetable(object: THREE.Object3D, weapon: Weapon, other: THREE.Object3D, force = false) {
     if (other === object || other.userData.dead || other.userData.underground) return false
+    // under the shroud or in the fog: what its side does not see (or a building it never saw) cannot be fired at
+    if (Combat.hostile(object, other) && !this.battlefield.knows(ownerOf(object), other)) return false
     // cloaked and not seen by a sensor nor a unit close by: it cannot be fired at
     if (other.userData.cloaked && !other.userData.detected && Combat.hostile(object, other)) return false
     const unit = other.userData.unit as Unit | undefined
@@ -288,7 +295,8 @@ export class Combat {
   attackMove(objects: THREE.Object3D[], point: THREE.Vector3) {
     for (const object of objects) {
       const unit = object.userData.unit as Unit | undefined
-      if (!unit) continue
+      // (the subterranean ones not into the shroud)
+      if (!unit || !this.battlefield.mayGo(object, point)) continue
       const fighter = this.fighters.get(unit) ?? { ordered: false, cooldown: 0, chase: 0 }
       fighter.attackMove = point.clone()
       fighter.target = undefined
@@ -328,6 +336,7 @@ export class Combat {
       const folded = info!.deployToFire && !fixed
 
       if (fighter.target?.userData.dead || (fighter.target && !fighter.target.parent) || fighter.target?.userData.underground
+        || (fighter.target && Combat.hostile(object, fighter.target) && !this.battlefield.knows(ownerOf(object), fighter.target))
         || (folded && !fighter.ordered)) {
         fighter.target = undefined
         fighter.spot = undefined

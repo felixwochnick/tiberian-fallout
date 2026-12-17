@@ -33,7 +33,7 @@ function view(more: Partial<PlayerView> = {}): PlayerView {
   return {
     me: 'ai1', credits: 10000, power: { output: 0, drain: 0 }, buildings: [], production: { units: [] },
     options: GDI, towers: ['GACTWR'], units: [], structures: [], enemies: { units: [], structures: [] }, tiberium: [],
-    starts: [{ owner: 'ai1', x: 20, z: 20 }, { owner: 'player', x: 100, z: 100 }], centre: { x: 60, z: 60 },
+    starts: [{ owner: 'ai1', x: 20, z: 20 }, { owner: 'player', x: 100, z: 100 }], centre: { x: 60, z: 60 }, opponents: ['player'],
     ...more,
   }
 }
@@ -161,6 +161,44 @@ describe('computer player', () => {
       expect(team.length).toBe(16 - DEFAULT_AI_RULES.levels[level]!.guards)
     })
   }
+
+  it('goes for an enemy it cannot see, at their start', () => {
+    const ai = new ComputerPlayer('ai1', 0)
+    const army = Array.from({ length: 16 }, (_, i) => unit('SMECH', 30 + (i % 4), 30 + Math.floor(i / 4)))
+    ai.update(8 * 60 + 10, { observe: () => undefined, order: () => ({ ok: true }) })
+    const sent = of(ai.think(view({ structures: [yard()], units: army }), query()), 'attackMove')
+    expect(sent).toHaveLength(1)
+    const goal = sent[0]!.type === 'attackMove' ? sent[0]! : undefined
+    expect(Math.hypot(goal!.x - 100, goal!.z - 100)).toBeLessThan(3)
+  })
+
+  /** A team of 16 sent at an enemy it does not see, then standing idle where it was sent */
+  function arrived(more: Partial<PlayerView> = {}) {
+    const ai = new ComputerPlayer('ai1', 0)
+    const army = Array.from({ length: 16 }, (_, i) => unit('SMECH', 30 + (i % 4), 30 + Math.floor(i / 4)))
+    ai.update(8 * 60 + 10, { observe: () => undefined, order: () => ({ ok: true }) })
+    const sent = of(ai.think(view({ structures: [yard()], units: army, ...more }), query()), 'attackMove')[0]!
+    const goal = sent.type === 'attackMove' ? sent : { x: 0, z: 0 }
+    const team = sent.type === 'attackMove' ? army.filter(u => sent.units.includes(u.id)) : []
+    const there = army.map(u => team.includes(u) ? { ...u, x: goal.x, z: goal.z } : u)
+    return ai.think(view({ structures: [yard()], units: there, ...more }), query())
+  }
+
+  it('searches on when the enemy\'s start is empty: the Tiberium round it', () => {
+    const field = { kind: 'green' as const, x: 85, z: 95, cells: 20, bales: 40 }
+    const orders = of(arrived({ tiberium: [field] }), 'attackMove')
+    expect(orders).toHaveLength(1)
+    const goal = orders[0]!.type === 'attackMove' ? orders[0]! : undefined
+    expect(Math.hypot(goal!.x - 85, goal!.z - 95)).toBeLessThan(3)
+  })
+
+  it('goes home once every place it knows of is searched', () => {
+    const orders = arrived()
+    expect(of(orders, 'attackMove')).toEqual([])
+    // the team (16 less the guards that stayed home) is sent back
+    const team = 16 - DEFAULT_AI_RULES.levels[0]!.guards
+    expect(of(orders, 'move').some(o => o.type === 'move' && o.units.length === team)).toBe(true)
+  })
 
   it('gives its orders through the world, as plain data', () => {
     const ai = new ComputerPlayer('ai1', 2)

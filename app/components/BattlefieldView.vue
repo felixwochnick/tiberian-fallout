@@ -6,6 +6,7 @@ import { Harvesting } from '~/lib/game/harvesting'
 import { type TiberiumKind, TiberiumStore } from '~/lib/game/tiberium'
 import { Repairs } from '~/lib/game/repairs'
 import { applyHouseColour, MODELS, UNIT_FALLBACK, type Side } from '~/lib/game/models'
+import type { VisionMode } from '~/lib/game/vision'
 import { type BuildInfo, DEFAULT_SURVIVORS, DEFAULT_UPKEEP, type UnitVoice } from '~/lib/game/cameos'
 import type { Unit } from '~/lib/game/unit'
 import type { WallLink } from '~/lib/game/walls'
@@ -42,7 +43,9 @@ const props = withDefaults(defineProps<{
   side?: Side
   /** Highest tech level that can be built (for the agent, the sidebar has its own) */
   techLevel?: number
-}>(), { colour: 0xd8b43a, side: 'gdi', techLevel: 10 }) // GDI gold
+  /** How much of the map the players see: all of it, the shroud, or the shroud and the fog */
+  vision?: VisionMode
+}>(), { colour: 0xd8b43a, side: 'gdi', techLevel: 10, vision: 'fog' }) // GDI gold
 const skirmish = useSkirmish()
 /**
  * `ready` hands the battlefield to the HUD (radar), `start` the field to the game mode;
@@ -1376,6 +1379,7 @@ function updatePowerLabel() {
 
 onMounted(() => {
   battlefield = markRaw(new Battlefield(stage.value!, 128, 128))
+  battlefield.setVisionMode(props.vision)
   // dev only: reachable from the browser console (and automated tests)
   if (import.meta.dev) Object.assign(window, { battlefield, players })
   // the original signs over buildings (repair wrench, switched off)

@@ -246,6 +246,8 @@ export class Particles {
         depthWrite: false,
         blending,
       })
+      // fire, smoke and dust are not seen in the fog (see withVision)
+      mat.userData.visionLive = true
       this.materials.push(mat)
       return mat
     }

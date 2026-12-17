@@ -120,6 +120,7 @@ function onTick(seconds: number) {
     :start-credits="settings.credits"
     :tech-level="settings.techLevel"
     :radar-always="settings.radarAlways"
+    :vision="settings.vision"
     :colour="houseColour(human)"
     :side="human?.side"
     @start="start"

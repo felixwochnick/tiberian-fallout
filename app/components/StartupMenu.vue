@@ -108,6 +108,12 @@ function addPlayer() {
   settings.players.push({ name: `Computer ${number}`, side: 'nod', colour: Math.max(0, colour), ai: 1 })
 }
 
+/** The next choice of how much of the map a skirmish shows */
+function nextVision() {
+  const i = VISION_CHOICES.findIndex(([id]) => id === settings.vision)
+  settings.vision = VISION_CHOICES[(i + 1) % VISION_CHOICES.length]![0]
+}
+
 /** The next landscape of the skirmish dialog's choice */
 function nextTheater() {
   const i = THEATER_CHOICES.findIndex(([id]) => id === settings.theater)
@@ -429,6 +435,12 @@ onBeforeUnmount(() => {
               {{ THEATER_CHOICES.find(([id]) => id === settings.theater)?.[1] }}
             </button>
           </div>
+          <div class="toggle">
+            <span title="Offen: die ganze Karte. Schleier: schwarz, bis eine Einheit es gesehen hat (wie das Original). Schleier + Nebel: was gerade keiner sieht, liegt im Nebel – Gegner dort sind unsichtbar.">Sicht</span>
+            <button class="metal-btn one-line" @click="sound('click'); nextVision()">
+              {{ VISION_CHOICES.find(([id]) => id === settings.vision)?.[1] }}
+            </button>
+          </div>
         </div>
         <div class="dialog-buttons">
           <button class="metal-btn" @click="startSkirmish()">
@@ -663,6 +675,11 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 6%;
+}
+/* a longer choice on one line, so its row keeps the height of the others */
+.metal-btn.one-line {
+  white-space: nowrap;
+  padding-inline: 0.5em;
 }
 /* player list of the skirmish dialog: name, side, colour, level, remove */
 .players {

@@ -135,6 +135,8 @@ E2E_BASE=http://localhost:3000 pnpm test
 | `app/lib/game/skirmish-map.ts` | Faire Gefechtskarten: Startpunkte gleich weit von der Mitte und voneinander, je Start dieselben Felder, umkämpfte Felder dazwischen und in der Mitte, und ein Maß, wie unfair das Gelände den Starts ist (`unfairness`, `test/skirmish-map.test.ts`) |
 | `app/lib/game/superweapons.ts` | Superwaffen aus `[SuperWeaponTypes]`: kommen mit ihren Gebäuden, laden über `RechargeTime=` (bei genug Strom), stehen oben in der Gebäudespalte; Ionenkanone, EM-Puls, chemische Rakete, Hunter-Seeker, Landekapseln, Feuersturm |
 | `app/lib/game/gamefiles.ts` | Liest `RULES.INI`/`ART.INI` mit den Änderungen von Feuersturm (`FIRESTRM.INI`/`ARTFS.INI` aus `EXPAND01.MIX`); wie im Original haben dabei die neueren Kopien von `RULES.INI`/`ART.INI` aus `EXPAND01.MIX` Vorrang vor denen aus `LOCAL.MIX` (dort steht z. B. `GuardRange=5` der Mauern) |
+| `app/lib/game/vision.ts` | Sicht der Spieler: je Spieler ein Zellgitter, was er erkundet hat und was er gerade sieht (`Vision`), aus `Sight=` seiner Einheiten und Gebäude und der seiner Verbündeten (`AllyReveal=yes`); `radarShade` sagt, wie dunkel das Radar über einer Zelle ist (`test/vision.test.ts`). Siehe „Sicht: Schleier und Nebel“ |
+| `app/lib/game/vision-shader.ts` | Schleier und Nebel für jedes Material des Schlachtfelds (`withVision`): rechnet aus der Tiefe jedes Pixels seinen Ort auf dem Boden aus und schlägt ihn in der Sicht-Textur nach – Unerkundetes wird verworfen (schwarz, mit ausgefranstem, abgedunkeltem Rand), Nebel dunkler und grauer, Effekte (Feuer, Rauch, Schüsse, Brandflecken) im Nebel gar nicht (`test/vision-shader.test.ts`) |
 | `app/lib/game/walls.ts` | Mauern verbinden sich beim Platzieren wie im Original: in jeder Achsenrichtung (nicht diagonal) bis zum nächsten eigenen Stück derselben Art höchstens `GuardRange=` Felder entfernt (5, also bis zu 4 Felder dazwischen), wenn alle Felder dazwischen bebaubar sind; die Lücke wird kostenlos zugemauert, die Platzierungsvorschau zeigt sie blass. Dafür kostet eine Mauer wie im Original `Cost=` × `GuardRange=` (Betonmauer 250 $), baut aber so schnell, wie `Cost=` sagt |
 | `app/composables/` | `useGameAssets` (Import/Status), `useMusicPlayer` (Web Audio) |
 | `app/components/` | Downloader, Importer, Musikplayer, Startanimation + Hauptmenü (`/menu`, im Dev-Modus mit `?t=2.5` einfrierbar) |
@@ -202,6 +204,32 @@ den Raum, der prüft sie mit `Orders.issue` gegen den Absender und führt sie au
 Gleichschritt an alle); Computergegner laufen dabei im Raum mit. Noch offen: die Eingaben des Menschen
 (Seitenleiste, Maus) über `Order`s statt direkt laufen zu lassen, die Kennung des lokalen Spielers je
 Client statt fest `player`, Teams in `allied`, und den Spielstand zu synchronisieren.
+
+## Sicht: Schleier und Nebel
+
+Wie im Original ist die Karte zu Beginn schwarz (**Kriegsschatten**, der Schleier), bis auf das, was die eigenen
+Einheiten und Gebäude sehen: einen Kreis so groß wie ihr `Sight=` (Gebäude von der Mitte ihres Fundaments aus,
+um ihre halbe Größe weiter). Was einmal aufgedeckt ist, bleibt aufgedeckt (`ShroudGrow=no`). Mit **Kriegsnebel**
+liegt, was gerade keiner der eigenen Seite sieht, grau und dunkler da: Boden, Bäume, Klippen und Tiberium bleiben
+zu sehen, gegnerische Einheiten dort nicht (auch nicht auf dem Radar, ohne Schatten, nicht anklickbar).
+Gegnerische Gebäude, die man gesehen hat, bleiben im Nebel stehen, wie man sie zuletzt sah – auch wenn sie
+inzwischen zerstört sind; das merkt man erst, wenn man wieder hinsieht. Feuer, Rauch, Schüsse und Brandflecken
+sieht man im Nebel nicht. Schleier und Nebel öffnen sich rasch und der Nebel zieht sich über eine halbe Sekunde
+zu (`FogRate=.5`). Auch Dropships decken den Boden unter sich auf (`Sight=3`), so sieht man sie einfliegen.
+
+- Gebäude lassen sich nur auf aufgedeckten Feldern platzieren; Einheiten darf man in den Schleier schicken,
+  außer den unterirdischen (`MoveToShroud=no`: unterirdischer APC, Devil's Tongue).
+- Angreifen lässt sich nur, was die eigene Seite sieht (oder ein Gebäude, das sie gesehen hat); Einheiten
+  und Abwehranlagen suchen sich auch nur solche Ziele.
+- Das Radar ist über Unerkundetem schwarz, über dem Nebel dunkel; gegnerische Einheiten zeigt es nur, wo man
+  sie sieht, gesehene Gebäude auch im Nebel.
+- Die Computergegner spielen unter denselben Regeln: Sie sehen nur, was ihre Einheiten und Gebäude sehen.
+  Wie jeder Spieler wissen sie, wo alle gestartet sind, wo Tiberium liegt und wer noch im Spiel ist – sehen
+  sie nichts vom Feind, greifen sie dessen Startpunkt an.
+- Im Gefechtsdialog stellt **Sicht** ein, wie viel man sieht: *Offen* (die ganze Karte), *Schleier* (wie das
+  Original, `FogOfWar=no`) oder *Schleier + Nebel* (Standard). Missionen spielen immer mit Schleier und Nebel.
+- Das Agent-Relay (`state`, `tf_state` …) sieht weiter alles; `map` zeigt Unerkundetes als blockiert (`#`),
+  weil dort nicht gebaut werden kann.
 
 ## Agent: das Spiel aus dem Terminal spielen
 
