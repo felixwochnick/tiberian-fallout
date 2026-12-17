@@ -59,6 +59,8 @@ export class Effects {
     this.scorchMaterial = new THREE.MeshBasicMaterial({
       map: this.scorchTexture, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
     })
+    // not seen in the fog, like the fire that left it (see withVision)
+    this.scorchMaterial.userData.visionLive = true
   }
 
   update(seconds: number, pixelsPerCell: number) {
@@ -225,6 +227,7 @@ export class Effects {
    */
   beam(from: THREE.Vector3, to: THREE.Vector3, colour: number) {
     const material = new THREE.MeshBasicMaterial({ color: colour, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })
+    material.userData.visionLive = true
     const line = new THREE.Mesh(this.beamGeometry, material)
     line.position.copy(from).lerp(to, 0.5)
     line.scale.set(BEAM_WIDTH, BEAM_WIDTH, from.distanceTo(to))

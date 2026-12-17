@@ -46,6 +46,21 @@ describe('vision shader', () => {
     expect(material.customProgramCacheKey()).toBe('snow|vision')
   })
 
+  it('hides effects in the fog instead of dimming them', () => {
+    const effect = new THREE.MeshBasicMaterial()
+    effect.userData.visionLive = true
+    withVision(effect, visionUniforms())
+    const shader = fakeShader()
+    compile(effect, shader)
+    expect(shader.fragmentShader).toContain('#define VISION_LIVE')
+    expect(effect.customProgramCacheKey()).toMatch(/\|vision-live$/)
+    const plain = new THREE.MeshBasicMaterial()
+    withVision(plain, visionUniforms())
+    const plainShader = fakeShader()
+    compile(plain, plainShader)
+    expect(plainShader.fragmentShader).not.toContain('#define VISION_LIVE')
+  })
+
   it('patches a clone of a patched material too', () => {
     const uniforms = visionUniforms()
     const original = new THREE.MeshStandardMaterial()

@@ -200,6 +200,8 @@ export class Combat {
     // they uncover the shroud as far as they see (Sight=); the subterranean ones keep out of it (MoveToShroud=no)
     battlefield.sightOf = object => infoOf(object)?.sight
     battlefield.shroudShy = object => infoOf(object)?.moveToShroud === false
+    // shells, rockets and grenades are not seen in the fog (see withVision)
+    for (const material of [this.shellMaterial, this.rocketMaterial, this.grenadeMaterial]) material.userData.visionLive = true
   }
 
   /** Hit points left of an object, starting at its Strength= */
@@ -291,7 +293,8 @@ export class Combat {
   attackMove(objects: THREE.Object3D[], point: THREE.Vector3) {
     for (const object of objects) {
       const unit = object.userData.unit as Unit | undefined
-      if (!unit) continue
+      // (the subterranean ones not into the shroud)
+      if (!unit || !this.battlefield.mayGo(object, point)) continue
       const fighter = this.fighters.get(unit) ?? { ordered: false, cooldown: 0, chase: 0 }
       fighter.attackMove = point.clone()
       fighter.target = undefined
