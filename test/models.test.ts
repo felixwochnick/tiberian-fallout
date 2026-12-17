@@ -1,6 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
+import { applyHouseColour } from '../app/lib/game/models'
 
 /**
  * The clips of a building play at the same time: Build holds its last frame, Idle loops
@@ -80,5 +82,56 @@ describe('building models', () => {
       }
     }
     expect(shared).toEqual([])
+  })
+})
+
+describe('applyHouseColour', () => {
+  it('tints Remap* prefix and userData.remap materials while keeping PBR maps', () => {
+    const map = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1)
+    const normalMap = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1)
+    const roughnessMap = new THREE.DataTexture(new Uint8Array([180, 180, 180, 255]), 1, 1)
+    const metalnessMap = new THREE.DataTexture(new Uint8Array([200, 200, 200, 255]), 1, 1)
+    const legacy = new THREE.MeshStandardMaterial({ name: 'Remap' })
+    const metal = new THREE.MeshStandardMaterial({
+      name: 'RemapMetal',
+      map,
+      normalMap,
+      roughnessMap,
+      metalnessMap,
+    })
+    const crystal = new THREE.MeshStandardMaterial({ name: 'ObeliskCrystal' })
+    crystal.userData = { remap: true }
+    const plain = new THREE.MeshStandardMaterial({ name: 'Steel', color: 0x444444 })
+
+    applyHouseColour(legacy, 0x2266cc, 'gdi')
+    applyHouseColour(metal, 0x2266cc, 'gdi')
+    applyHouseColour(crystal, 0xc42a1c, 'nod')
+    applyHouseColour(plain, 0x2266cc, 'gdi')
+
+    expect(legacy.color.getHex()).toBe(0x2266cc)
+    expect(metal.color.getHex()).toBe(0x2266cc)
+    expect(metal.map).toBe(map)
+    expect(metal.normalMap).toBe(normalMap)
+    expect(metal.roughnessMap).toBe(roughnessMap)
+    expect(metal.metalnessMap).toBe(metalnessMap)
+    expect(crystal.color.getHex()).toBe(0xc42a1c)
+    expect(plain.color.getHex()).toBe(0x444444)
+  })
+
+  it('preserves nodColour priority over Remap and keeps remapLightness behavior', () => {
+    const nodDark = new THREE.MeshStandardMaterial({ name: 'NodPlate' })
+    nodDark.userData = { nodColour: '#3c3d42' }
+    applyHouseColour(nodDark, 0x2266cc, 'nod')
+    expect(nodDark.color.getHex()).toBe(0x3c3d42)
+
+    const nodRemap = new THREE.MeshStandardMaterial({ name: 'RemapPlate' })
+    nodRemap.userData = { nodColour: '#3c3d42' }
+    applyHouseColour(nodRemap, 0x2266cc, 'nod')
+    expect(nodRemap.color.getHex()).toBe(0x3c3d42)
+
+    const shaded = new THREE.MeshStandardMaterial({ name: 'Camo_Torso' })
+    shaded.userData = { remapLightness: 0.7, remapSaturation: 0.5, remapLuminance: 0.45 }
+    applyHouseColour(shaded, 0xd8b43a, 'gdi')
+    expect(shaded.color.getHex()).not.toBe(0xffffff)
   })
 })

@@ -139,12 +139,13 @@ const NOD_SATURATION = 0.3
  * camouflage of Nod's vehicles), which stay shades of the house colour.
  */
 export function applyHouseColour(mat: THREE.MeshStandardMaterial, houseColour: number, side: Side = 'gdi') {
-  const shade = mat.userData as { remapLightness?: number, remapSaturation?: number, remapLuminance?: number, nodColour?: string, nodAccent?: boolean }
+  const shade = mat.userData as { remap?: boolean, remapLightness?: number, remapSaturation?: number, remapLuminance?: number, nodColour?: string, nodAccent?: boolean }
   if (side === 'nod' && shade.nodColour) {
     mat.color.set(shade.nodColour)
     return
   }
-  if (mat.name !== 'Remap' && shade.remapLightness === undefined) return
+  const isRemap = mat.name === 'Remap' || mat.name.startsWith('Remap') || shade.remap === true
+  if (!isRemap && shade.remapLightness === undefined) return
   mat.color.set(houseColour)
   if (shade.remapLightness === undefined) return
   // in sRGB like the factors, which were taken from the colour picker's view
