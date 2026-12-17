@@ -226,12 +226,12 @@ def _rotated(points, angle, centre):
     ]
 
 
-def _hollow_collar(name, mat, centre, outer_bot, outer_top, inner_bot, inner_top, z0, z1, angle, bevel=0.004):
+def _hollow_collar(name, mat, centre, outer_bot, outer_top, inner_bot, inner_top, z0, z1, angle, bevel=0.004, chamfer=0.24):
     """Builds a watertight hollow chamfered octagonal collar ring between inner & outer walls."""
-    ob = _rotated(nb.chamfered(centre.x, centre.y, outer_bot, outer_bot, outer_bot * 0.28), angle, centre)
-    ot = _rotated(nb.chamfered(centre.x, centre.y, outer_top, outer_top, outer_top * 0.28), angle, centre)
-    ib = _rotated(nb.chamfered(centre.x, centre.y, inner_bot, inner_bot, inner_bot * 0.28), angle, centre)
-    it = _rotated(nb.chamfered(centre.x, centre.y, inner_top, inner_top, inner_top * 0.28), angle, centre)
+    ob = _rotated(nb.chamfered(centre.x, centre.y, outer_bot, outer_bot, outer_bot * chamfer), angle, centre)
+    ot = _rotated(nb.chamfered(centre.x, centre.y, outer_top, outer_top, outer_top * chamfer), angle, centre)
+    ib = _rotated(nb.chamfered(centre.x, centre.y, inner_bot, inner_bot, inner_bot * chamfer), angle, centre)
+    it = _rotated(nb.chamfered(centre.x, centre.y, inner_top, inner_top, inner_top * chamfer), angle, centre)
     sections = [
         [Vector((*p, z0)) for p in ob],
         [Vector((*p, z1)) for p in ot],
@@ -350,29 +350,30 @@ def build_dome(m):
     ]
     details += [_place(obj, p_side + n_side * 0.008, n_side) for obj in side_cap]
 
-    # Open hollow armored socket collar (inner 0.41 clears tilted 0.37 shaft footprint) + recessed well floor
+    # Open hollow armored socket collar (inner 0.525->0.485 clears 27-deg tilted shaft cleanly) + well floor
     turn = LEAN_TO - math.pi / 2
     details.append(
         _hollow_collar(
             'Socket',
             m['nplate_dark'],
             C,
-            outer_bot=0.515,
-            outer_top=0.475,
-            inner_bot=0.415,
-            inner_top=0.415,
-            z0=DOME_TOP - 0.045,
+            outer_bot=0.580,
+            outer_top=0.535,
+            inner_bot=0.525,
+            inner_top=0.485,
+            z0=DOME_TOP - 0.056,
             z1=SOCKET_TOP,
             angle=turn,
             bevel=0.004,
+            chamfer=0.24,
         ),
     )
     details.append(
         nb.prism(
             'SocketWellFloor',
             m['dark'],
-            _rotated(nb.chamfered(C.x, C.y, 0.410, 0.410, 0.115), turn, C),
-            _rotated(nb.chamfered(C.x, C.y, 0.410, 0.410, 0.115), turn, C),
+            _rotated(nb.chamfered(C.x, C.y, 0.520, 0.520, 0.520 * 0.24), turn, C),
+            _rotated(nb.chamfered(C.x, C.y, 0.520, 0.520, 0.520 * 0.24), turn, C),
             DOME_TOP - 0.095,
             DOME_TOP - 0.070,
             bevel=0,
@@ -384,14 +385,15 @@ def build_dome(m):
             'SocketBand',
             m['remap_trim'],
             C,
-            outer_bot=0.535,
-            outer_top=0.515,
-            inner_bot=0.470,
-            inner_top=0.465,
+            outer_bot=0.595,
+            outer_top=0.575,
+            inner_bot=0.525,
+            inner_top=0.520,
             z0=DOME_TOP - 0.018,
             z1=DOME_TOP + 0.024,
             angle=turn,
             bevel=0.002,
+            chamfer=0.24,
         ),
     )
     return dome, kit.merge('DomeDetails', details, C)
@@ -706,14 +708,15 @@ def build():
                     'BandHalo',
                     m['glow_red'],
                     C,
-                    outer_bot=0.565,
-                    outer_top=0.545,
-                    inner_bot=0.525,
-                    inner_top=0.510,
+                    outer_bot=0.625,
+                    outer_top=0.605,
+                    inner_bot=0.585,
+                    inner_top=0.570,
                     z0=DOME_TOP - 0.022,
                     z1=DOME_TOP + 0.030,
                     angle=turn,
                     bevel=0,
+                    chamfer=0.24,
                 ),
             ],
             Vector((C.x, C.y, DOME_TOP - 0.022)),
