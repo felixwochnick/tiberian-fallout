@@ -35,6 +35,13 @@ const REGROUP_SECONDS = 45
 const STUCK_SECONDS = 150
 /** Credits from which it grows its base though its army is not yet big enough for the next attack */
 const SPARE_CREDITS = 3000
+/**
+ * Seeing nothing of its enemy, a team looks where they started and at the Tiberium within
+ * this many cells of it (a base stands by its fields); a place within SEARCHED of one
+ * already looked at counts as searched
+ */
+const SEARCH_REACH = 30
+const SEARCHED = 6
 
 /** The team it sends against an enemy */
 interface Team {
@@ -47,6 +54,10 @@ interface Team {
   since: number
   /** Units it set out with */
   size: number
+  /** Its goal is a place to look for the enemy, not something of theirs it saw */
+  searching: boolean
+  /** Places it looked at and found nothing (see SEARCH_REACH) */
+  searched: Point[]
 }
 
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z)
@@ -429,12 +440,13 @@ export class ComputerPlayer {
     if (ready.length < this.nextTeam() + keep) return
     const enemy = this.chooseEnemy(view, home)
     const members = ready.slice(keep)
-    const target = enemy && this.chooseTarget(view, enemy, middle(members))
-    if (!enemy || !target) return
+    const chosen = enemy && this.chooseTarget(view, enemy, middle(members))
+    if (!enemy || !chosen) return
+    const target = chosen.at
     const from = middle(members)
     const stage = this.profile.regroup && distance(from, target) > 25 ? 'regroup' : 'attack'
     const goal = stage === 'regroup' ? { x: from.x + (target.x - from.x) * 0.55, z: from.z + (target.z - from.z) * 0.55 } : target
-    this.team = { members: members.map(u => u.id), enemy, stage, goal, since: this.clock, size: members.length }
+    this.team = { members: members.map(u => u.id), enemy, stage, goal, since: this.clock, size: members.length, searching: chosen.search, searched: [] }
     orders.push({ type: 'attackMove', units: this.team.members, ...goal })
   }
 
@@ -470,17 +482,23 @@ export class ComputerPlayer {
   private advance(view: PlayerView, members: SeenUnit[], orders: Order[]) {
     const team = this.team!
     const from = middle(members)
-    if (!this.alive(view, team.enemy)) team.enemy = this.chooseEnemy(view, from) ?? team.enemy
-    const target = this.chooseTarget(view, team.enemy, from)
-    if (!target) {
+    // it looked there and found nothing
+    if (team.stage === 'attack' && team.searching) team.searched.push(team.goal)
+    if (!this.alive(view, team.enemy)) {
+      team.enemy = this.chooseEnemy(view, from) ?? team.enemy
+      team.searched = []
+    }
+    const chosen = this.chooseTarget(view, team.enemy, from, team.searched)
+    if (!chosen) {
       orders.push({ type: 'move', units: team.members, ...this.rally! })
       this.endTeam()
       return
     }
     team.stage = 'attack'
-    team.goal = target
+    team.goal = chosen.at
+    team.searching = chosen.search
     team.since = this.clock
-    orders.push({ type: 'attackMove', units: team.members, ...target })
+    orders.push({ type: 'attackMove', units: team.members, ...chosen.at })
   }
 
   /** Units of the next attack team */
@@ -513,16 +531,22 @@ export class ComputerPlayer {
 
   /**
    * Where to attack an enemy: next to their nearest building (on the hard level their
-   * refineries and factories first), else at their nearest unit; seeing nothing of them
-   * (the shroud, the fog), where they started
+   * refineries and factories first), else at their nearest unit. Seeing nothing of them
+   * (the shroud, the fog), a place to look for them (`search`): where they started, then
+   * the Tiberium round it, each place once (not those `searched` already)
    */
-  private chooseTarget(view: PlayerView, enemy: Owner, from: Point): Point | undefined {
+  private chooseTarget(view: PlayerView, enemy: Owner, from: Point, searched: Point[] = []): { at: Point, search: boolean } | undefined {
     const economy = [...this.rules.refinery, ...this.rules.factory, ...this.rules.barracks, YARD]
     const weight = (s: SeenStructure) => distance(s, from) * (this.profile.economyFirst && economy.includes(s.type) ? 0.6 : 1)
     const building = view.enemies.structures.filter(s => s.owner === enemy && !s.wall).sort((a, b) => weight(a) - weight(b))[0]
-    if (building) return outside(building, from)
-    return view.enemies.units.filter(u => u.owner === enemy).sort((a, b) => distance(a, from) - distance(b, from))[0]
-      ?? view.starts.find(s => s.owner === enemy)
+    if (building) return { at: outside(building, from), search: false }
+    const unit = view.enemies.units.filter(u => u.owner === enemy).sort((a, b) => distance(a, from) - distance(b, from))[0]
+    if (unit) return { at: unit, search: false }
+    const start = view.starts.find(s => s.owner === enemy)
+    if (!start) return undefined
+    const fields = view.tiberium.filter(t => distance(t, start) <= SEARCH_REACH).sort((a, b) => distance(a, start) - distance(b, start))
+    const place = [start, ...fields].find(p => !searched.some(s => distance(s, p) < SEARCHED))
+    return place && { at: { x: place.x, z: place.z }, search: true }
   }
 
   /** Repairs its damaged buildings while there is money (RepairDelay= between two) */
