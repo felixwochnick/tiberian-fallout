@@ -275,4 +275,48 @@ describe('benchmark model contracts', () => {
     expect(tris).toBeLessThanOrEqual(14000)
     expect(byteSize).toBeLessThanOrEqual(2.5 * 1024 * 1024)
   })
+
+  it('MCV.glb satisfies hybrid PBR, rig, animation, and budget contracts', () => {
+    const file = 'MCV.glb'
+    const model = gltf(file)
+    const byteSize = statSync(join(MODELS, file)).size
+    const animNames = (model.animations ?? []).map(a => a.name)
+    const materials = model.materials ?? []
+
+    expect(animNames).toEqual(expect.arrayContaining(['Idle', 'Walk']))
+
+    const walkSpeeds = model.nodes
+      .map(n => n.extras?.walkSpeed)
+      .filter((v): v is number => typeof v === 'number')
+    expect(walkSpeeds.some(v => v > 0)).toBe(true)
+
+    expect(materials.some(m => (m.name ?? '').startsWith('Remap'))).toBe(true)
+    expect(
+      materials.some(m => Boolean(m.normalTexture || m.pbrMetallicRoughness?.metallicRoughnessTexture)),
+    ).toBe(true)
+
+    const tris = triangleCount(model)
+    expect(tris).toBeGreaterThanOrEqual(6000)
+    expect(tris).toBeLessThanOrEqual(14000)
+    expect(byteSize).toBeLessThanOrEqual(2.5 * 1024 * 1024)
+  })
+
+  it('GACNST.glb satisfies hybrid PBR, animation, and budget contracts', () => {
+    const file = 'GACNST.glb'
+    const model = gltf(file)
+    const byteSize = statSync(join(MODELS, file)).size
+    const animNames = (model.animations ?? []).map(a => a.name)
+    const materials = model.materials ?? []
+
+    expect(animNames).toEqual(expect.arrayContaining(['Build', 'Idle', 'Deliver']))
+
+    expect(materials.some(m => (m.name ?? '').startsWith('Remap'))).toBe(true)
+    expect(
+      materials.some(m => Boolean(m.normalTexture || m.pbrMetallicRoughness?.metallicRoughnessTexture)),
+    ).toBe(true)
+
+    const tris = triangleCount(model)
+    expect(tris).toBeLessThanOrEqual(20000)
+    expect(byteSize).toBeLessThanOrEqual(3.0 * 1024 * 1024)
+  })
 })
