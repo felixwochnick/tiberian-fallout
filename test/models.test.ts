@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
@@ -13,7 +13,13 @@ import { applyHouseColour } from '../app/lib/game/models'
 const MODELS = join(__dirname, '..', 'public', 'models')
 
 interface Gltf {
-  nodes: { name?: string }[]
+  nodes: { name?: string, extras?: Record<string, unknown> }[]
+  meshes?: { primitives: { mode?: number, indices?: number, attributes: Record<string, number> }[] }[]
+  materials?: {
+    name?: string
+    normalTexture?: unknown
+    pbrMetallicRoughness?: { baseColorTexture?: unknown, metallicRoughnessTexture?: unknown }
+  }[]
   animations?: { name: string, channels: { sampler: number, target: { node: number, path: string } }[], samplers: { output: number }[] }[]
   accessors: { bufferView: number, byteOffset?: number, count: number, type: string }[]
   bufferViews: { byteOffset?: number }[]
@@ -133,5 +139,51 @@ describe('applyHouseColour', () => {
     shaded.userData = { remapLightness: 0.7, remapSaturation: 0.5, remapLuminance: 0.45 }
     applyHouseColour(shaded, 0xd8b43a, 'gdi')
     expect(shaded.color.getHex()).not.toBe(0xffffff)
+  })
+})
+
+function triangleCount(model: Gltf): number {
+  let tris = 0
+  for (const mesh of model.meshes ?? []) {
+    for (const prim of mesh.primitives) {
+      const mode = prim.mode ?? 4
+      const count = prim.indices !== undefined
+        ? model.accessors[prim.indices]!.count
+        : prim.attributes.POSITION !== undefined
+          ? model.accessors[prim.attributes.POSITION]!.count
+          : 0
+      if (mode === 4) tris += Math.floor(count / 3)
+      else if (mode === 5 || mode === 6) tris += Math.max(0, count - 2)
+    }
+  }
+  return tris
+}
+
+describe('benchmark model contracts', () => {
+  it('MMCH.glb satisfies hybrid PBR, rig, animation, and budget contracts', () => {
+    const file = 'MMCH.glb'
+    const model = gltf(file)
+    const byteSize = statSync(join(MODELS, file)).size
+    const nodeNames = model.nodes.map(n => n.name).filter((n): n is string => Boolean(n))
+    const animNames = (model.animations ?? []).map(a => a.name)
+    const materials = model.materials ?? []
+
+    expect(nodeNames).toEqual(expect.arrayContaining(['Body', 'Cannon', 'Flash']))
+    expect(animNames).toEqual(expect.arrayContaining(['Idle', 'Walk', 'Fire']))
+
+    const walkSpeeds = model.nodes
+      .map(n => n.extras?.walkSpeed)
+      .filter((v): v is number => typeof v === 'number')
+    expect(walkSpeeds.some(v => v > 0)).toBe(true)
+
+    expect(materials.some(m => (m.name ?? '').startsWith('Remap'))).toBe(true)
+    expect(
+      materials.some(m => Boolean(m.normalTexture || m.pbrMetallicRoughness?.metallicRoughnessTexture)),
+    ).toBe(true)
+
+    const tris = triangleCount(model)
+    expect(tris).toBeGreaterThanOrEqual(6000)
+    expect(tris).toBeLessThanOrEqual(14000)
+    expect(byteSize).toBeLessThanOrEqual(2.5 * 1024 * 1024)
   })
 })
