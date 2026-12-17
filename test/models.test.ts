@@ -246,4 +246,33 @@ describe('benchmark model contracts', () => {
     expect(tris).toBeLessThanOrEqual(14000)
     expect(byteSize).toBeLessThanOrEqual(2.5 * 1024 * 1024)
   })
+
+  it('NAOBEL.glb satisfies hybrid PBR, rig, animation, and budget contracts', () => {
+    const file = 'NAOBEL.glb'
+    const model = gltf(file)
+    const byteSize = statSync(join(MODELS, file)).size
+    const nodeNames = model.nodes.map(n => n.name).filter((n): n is string => Boolean(n))
+    const animNames = (model.animations ?? []).map(a => a.name)
+    const materials = model.materials ?? []
+
+    expect(nodeNames).toEqual(expect.arrayContaining(['Flash', 'Blade', 'TowerLift', 'CrystalGlow', 'ChargeGlow', 'BandGlow']))
+    expect(animNames).toEqual(expect.arrayContaining(['Build', 'Idle', 'Fire']))
+
+    for (const hiddenAtRest of ['Flash', 'ChargeGlow']) {
+      const node = model.nodes.find(n => n.name === hiddenAtRest)
+      expect(Math.max(...(node?.scale ?? [1]))).toBeLessThan(0.01)
+    }
+
+    const materialNames = materials.map(m => m.name ?? '')
+    expect(materialNames.some(name => name.startsWith('Remap'))).toBe(true)
+    expect(materialNames).toEqual(expect.arrayContaining(['RemapCrystal', 'RemapDelta']))
+    expect(
+      materials.some(m => Boolean(m.normalTexture || m.pbrMetallicRoughness?.metallicRoughnessTexture)),
+    ).toBe(true)
+
+    const tris = triangleCount(model)
+    expect(tris).toBeGreaterThanOrEqual(6000)
+    expect(tris).toBeLessThanOrEqual(14000)
+    expect(byteSize).toBeLessThanOrEqual(2.5 * 1024 * 1024)
+  })
 })
