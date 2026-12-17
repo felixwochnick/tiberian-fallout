@@ -240,6 +240,8 @@ export class Combat {
    */
   private targetable(object: THREE.Object3D, weapon: Weapon, other: THREE.Object3D, force = false) {
     if (other === object || other.userData.dead || other.userData.underground) return false
+    // under the shroud or in the fog: what its side does not see (or a building it never saw) cannot be fired at
+    if (Combat.hostile(object, other) && !this.battlefield.knows(ownerOf(object), other)) return false
     // cloaked and not seen by a sensor nor a unit close by: it cannot be fired at
     if (other.userData.cloaked && !other.userData.detected && Combat.hostile(object, other)) return false
     const unit = other.userData.unit as Unit | undefined
@@ -334,6 +336,7 @@ export class Combat {
       const folded = info!.deployToFire && !fixed
 
       if (fighter.target?.userData.dead || (fighter.target && !fighter.target.parent) || fighter.target?.userData.underground
+        || (fighter.target && Combat.hostile(object, fighter.target) && !this.battlefield.knows(ownerOf(object), fighter.target))
         || (folded && !fighter.ordered)) {
         fighter.target = undefined
         fighter.spot = undefined

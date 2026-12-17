@@ -133,6 +133,8 @@ export class Orders {
         const objects = units(order.units)
         const target = battlefield.objectById(order.target)
         if (!target) return fail('Kein Ziel')
+        // nothing under the shroud or in the fog: only what the player sees (or a building they saw)
+        if (!battlefield.knows(owner, target)) return fail('Ziel nicht zu sehen')
         battlefield.clearWaypoints(objects)
         harvesting.order(objects)
         combat.attack(objects, target)
