@@ -123,3 +123,9 @@ export class Vision {
     return cells
   }
 }
+
+/** How dark the radar is over a cell for `viewer` (alpha of black): the shroud black, the fog dark, clear where they see */
+export function radarShade(vision: Vision, viewer: Owner, x: number, z: number) {
+  if (!vision.explored(viewer, x, z)) return 255
+  return vision.visible(viewer, x, z) ? 0 : 110
+}

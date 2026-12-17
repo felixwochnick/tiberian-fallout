@@ -14,7 +14,7 @@ import { applyHouseColour, MODELS, type Side } from './models'
 import { Effects } from './effects'
 import { SIGN_FPS, type SignFrames, type SignKind } from './signs'
 import { allied, LOCAL_PLAYER, NEUTRAL, type Owner, ownerOf } from './players'
-import { type Sighting, Vision, type VisionMode } from './vision'
+import { radarShade, type Sighting, Vision, type VisionMode } from './vision'
 import { visionUniforms, withVision } from './vision-shader'
 import { type WallLink, wallLinks } from './walls'
 
@@ -587,6 +587,10 @@ export class Battlefield {
    * them as they last saw them, until they see the place again (a still copy of the model)
    */
   private readonly ghosts: { group: THREE.Group, footprint: Footprint, colour: number, y: number }[] = []
+  /** The radar's shroud and fog as last drawn (radarVision), and for which state of the vision */
+  private radarShroud?: { canvas: HTMLCanvasElement, revision: number, mode: VisionMode }
+  /** The ground under each pixel of the radar (radarGround), for its size */
+  private radarPoints?: { width: number, height: number, points: Float32Array }
   /** Preview of a structure being placed: its cells, green where it may go, red otherwise */
   private placement?: {
     w: number, h: number, adjacent: number, preview: THREE.Group,
@@ -733,6 +737,8 @@ export class Battlefield {
     const onMap = (cx: number, cz: number) => this.onMap(cx, cz)
     const shape = (seed: number) => Terrain.generate(x, z, w, h, { inside: onMap, ...options, seed, flat: [...options.flat ?? [], ...ways] })
     let seed = options.seed ?? 1
+    // the radar finds the raised ground anew
+    this.radarPoints = undefined
     this.terrain = shape(seed)
     if (judge) {
       let best = { terrain: this.terrain, seed, unfair: judge(this.terrain, onMap) }
@@ -1247,6 +1253,57 @@ export class Battlefield {
     // buildings the player saw that are gone without their knowing
     for (const { footprint: f, colour, y } of this.ghosts) marks.push({ colour, corners: cells(f.x, y, f.z, f.w, f.h) })
     return marks
+  }
+
+  /**
+   * The shroud and the fog over the radar, `width` × `height` pixels like renderMinimap:
+   * black over what the human player has not explored, dark over the fog, clear where
+   * they see (see radarShade); raised ground is found higher up, as the radar shows it.
+   * Drawn again only when what they see has changed; nothing with the map open.
+   */
+  radarVision(width: number, height: number) {
+    const mode = this.vision.mode
+    if (mode === 'open') return undefined
+    const revision = this.vision.revision(LOCAL_PLAYER)
+    const cached = this.radarShroud
+    if (cached && cached.revision === revision && cached.mode === mode && cached.canvas.width === width && cached.canvas.height === height) {
+      return cached.canvas
+    }
+    const points = this.radarGround(width, height)
+    const canvas = cached?.canvas ?? document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const image = new ImageData(width, height)
+    for (let k = 0; k < width * height; k++) {
+      image.data[k * 4 + 3] = radarShade(this.vision, LOCAL_PLAYER, points[2 * k]!, points[2 * k + 1]!)
+    }
+    canvas.getContext('2d')!.putImageData(image, 0, 0)
+    this.radarShroud = { canvas, revision, mode }
+    return canvas
+  }
+
+  /** The ground (x, z) each pixel of a `width` × `height` radar shows (see radarVision), worked out once per size */
+  private radarGround(width: number, height: number) {
+    if (this.radarPoints?.width === width && this.radarPoints.height === height) return this.radarPoints.points
+    const [u0, u1] = this.bounds.u
+    const [v0, v1] = this.bounds.v
+    const lift = 1 / Math.tan(ELEVATION)
+    const { x: rx, z: rz } = this.screenRight
+    const { x: dx, z: dz } = this.screenDown
+    const points = new Float32Array(width * height * 2)
+    for (let py = 0; py < height; py++) {
+      const shown = v0 + ((py + 0.5) / height) * (v1 - v0)
+      for (let px = 0; px < width; px++) {
+        const u = u0 + ((px + 0.5) / width) * (u1 - u0)
+        // the ground drawn here: as high as the ground below the pixel lifts it
+        const v = shown + this.heightAt(rx * u + dx * shown, rz * u + dz * shown) * lift
+        const k = py * width + px
+        points[2 * k] = rx * u + dx * v
+        points[2 * k + 1] = rz * u + dz * v
+      }
+    }
+    this.radarPoints = { width, height, points }
+    return points
   }
 
   /** Makes a building or unit selectable with the mouse. */

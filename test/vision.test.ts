@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { Vision } from '../app/lib/game/vision'
+import { radarShade, Vision } from '../app/lib/game/vision'
 
 describe('vision', () => {
   it('sees a disc of cells round a sighting', () => {
@@ -71,5 +71,18 @@ describe('vision', () => {
     expect(layer.visible[index]).toBe(1)
     expect([...layer.visible].filter((v, i) => v && i !== index)).toEqual([])
     expect(vision.layer('nobody')).toBeUndefined()
+  })
+
+  it('shades the radar: black over the shroud, dark in the fog, clear where seen', () => {
+    const vision = new Vision(0, 0, 32, 32, 'fog')
+    vision.see('player', [{ x: 10.5, z: 10.5, radius: 2 }])
+    vision.see('player', [{ x: 20.5, z: 20.5, radius: 2 }])
+    expect(radarShade(vision, 'player', 5, 5)).toBe(255)
+    expect(radarShade(vision, 'player', 10, 10)).toBe(110)
+    expect(radarShade(vision, 'player', 20, 20)).toBe(0)
+    vision.mode = 'shroud'
+    expect(radarShade(vision, 'player', 10, 10)).toBe(0)
+    vision.mode = 'open'
+    expect(radarShade(vision, 'player', 5, 5)).toBe(0)
   })
 })

@@ -130,6 +130,9 @@ function drawMarks() {
   }
   const ctx = canvas.getContext('2d')!
   ctx.clearRect(0, 0, w, h)
+  // the shroud and the fog over the land, the marks over them
+  const shroud = props.battlefield.radarVision(w, h)
+  if (shroud) ctx.drawImage(shroud, 0, 0)
   ctx.lineJoin = 'round'
   ctx.lineWidth = dpr
   for (const { colour, corners } of props.battlefield.radarMarks()) {
