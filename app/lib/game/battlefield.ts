@@ -14,7 +14,7 @@ import { applyHouseColour, MODELS, type Side } from './models'
 import { Effects } from './effects'
 import { SIGN_FPS, type SignFrames, type SignKind } from './signs'
 import { allied, LOCAL_PLAYER, NEUTRAL, type Owner, ownerOf } from './players'
-import { radarShade, type Sighting, Vision, type VisionMode } from './vision'
+import { keptOut, radarShade, type Sighting, Vision, type VisionMode } from './vision'
 import { visionUniforms, withVision } from './vision-shader'
 import { type WallLink, wallLinks } from './walls'
 
@@ -43,10 +43,14 @@ const RISE_SECONDS = 1.2
 
 /** Game seconds between two looks of every player at the map (who sees which cells, see updateVision) */
 const VISION_INTERVAL = 0.25
-/** Seconds the shroud and the fog take to open or close over a cell (FogRate=.5 of [AudioVisual]) */
+/** Seconds the fog takes to close over a cell (FogRate=.5 of [AudioVisual]) */
 const VISION_FADE = 0.5
+/** … and the shroud or the fog to open: quickly, so even a fast aircraft is not dimmed by its own trail */
+const VISION_REVEAL = 0.15
 /** Sight= of what has none in the rules */
 const DEFAULT_SIGHT = 5
+/** Sight= of the dropship ([DSHP]): it uncovers the ground below it on its way in */
+const DROPSHIP_SIGHT = 3
 /** Seconds a sold building without a Build clip takes to sink away */
 const SELL_SECONDS = 1.2
 /** Blinking of the drawn signs over buildings while the original ones are missing: times a second */
@@ -578,7 +582,7 @@ export class Battlefield {
   private readonly visionUniforms = visionUniforms()
   /** The human player's vision for the shaders, one texel per cell: red explored, green seen now */
   private readonly visionTexture: THREE.DataTexture
-  /** The same, as shown: following the grid over VISION_FADE, two values per cell */
+  /** The same, as shown: following the grid over VISION_REVEAL and VISION_FADE, two values per cell */
   private readonly visionShown: Float32Array
   /** Game seconds since the last look at the map (updateVision); the first frame looks at once */
   private visionTimer = Infinity
@@ -2055,13 +2059,18 @@ export class Battlefield {
       }
     }
 
-    // signs over own buildings, like in the original: the crossed-out lightning bolt over
-    // one switched off, the wrench over one being repaired (both: one over the other)
+    // signs over the buildings, like in the original: the crossed-out lightning bolt over
+    // one switched off, the wrench over one being repaired (both: one over the other);
+    // over the others' only where the player sees them now (not under the shroud, nor in the fog)
     let signs = 0
     const frame = Math.floor(performance.now() / 1000 * SIGN_FPS)
     const blink = Math.floor(performance.now() / 1000 * SIGN_BLINK * 2) % 2 === 0
+    const shown = (object: THREE.Object3D) => {
+      const f = object.userData.footprint as Footprint | undefined
+      return !object.userData.fogged && (allied(LOCAL_PLAYER, ownerOf(object)) || (!!f && this.vision.visibleArea(LOCAL_PLAYER, f)))
+    }
     for (const object of this.structureObjects) {
-      if (object.userData.dead || !(object.userData.poweredOff || object.userData.repairing)) continue
+      if (object.userData.dead || !(object.userData.poweredOff || object.userData.repairing) || !shown(object)) continue
       const box = this.buildingBounds(object)
       const [x, top] = toScreen(new THREE.Vector3((box.min.x + box.max.x) / 2, box.max.y, (box.min.z + box.max.z) / 2))
       let y = top
@@ -3505,9 +3514,10 @@ export class Battlefield {
 
   /**
    * Every VISION_INTERVAL: what every player sees now, from the Sight= of their units
-   * (not under the ground, not carried or inside a transport) and buildings (from the
-   * middle of the foundation, which reaches as far beyond it) and those of their allies
-   * (AllyReveal=yes). Buildings remember who has seen them (userData.seenBy).
+   * (not under the ground, not carried or inside a transport), their dropships and
+   * buildings (from the middle of the foundation, which reaches as far beyond it) and
+   * those of their allies (AllyReveal=yes). Buildings remember who has seen them
+   * (userData.seenBy).
    */
   private updateVision(seconds: number) {
     this.visionTimer += seconds
@@ -3524,6 +3534,7 @@ export class Battlefield {
       if (object.userData.dead || object.userData.underground || object.userData.carried || !object.parent) continue
       add(ownerOf(object), { x: object.position.x, z: object.position.z, radius: this.sightOf(object) ?? DEFAULT_SIGHT })
     }
+    for (const { object } of this.aircraft) add(ownerOf(object), { x: object.position.x, z: object.position.z, radius: DROPSHIP_SIGHT })
     const structures = this.structureObjects.filter(o => !o.userData.dead && o.userData.footprint)
     for (const object of structures) {
       const f = object.userData.footprint as Footprint
@@ -3564,9 +3575,9 @@ export class Battlefield {
     return this.vision.visible(viewer, object.position.x, object.position.z)
   }
 
-  /** Whether a unit may be sent to a point: the subterranean ones not into the shroud (MoveToShroud=no) */
+  /** Whether a unit may be sent to a point: the human player's subterranean ones not into the shroud (see keptOut) */
   mayGo(object: THREE.Object3D, to: THREE.Vector3) {
-    return !this.shroudShy(object) || this.vision.explored(ownerOf(object), to.x, to.z)
+    return !this.shroudShy(object) || !keptOut(this.vision, ownerOf(object), to.x, to.z)
   }
 
   /** Each frame: what the human player does not know of the others is not drawn, picked, nor framed */
@@ -3617,7 +3628,7 @@ export class Battlefield {
 
   /**
    * Each frame: the human player's vision into the shaders' texture, each cell following
-   * the grid over VISION_FADE (real seconds), and where the camera is
+   * the grid over VISION_REVEAL or VISION_FADE (real seconds), and where the camera is
    */
   private showVision(real: number) {
     const on = this.vision.mode !== 'open'
@@ -3630,7 +3641,8 @@ export class Battlefield {
     if (!layer) return
     const shown = this.visionShown
     const data = this.visionTexture.image.data as Uint8Array
-    const step = real / VISION_FADE
+    const open = real / VISION_REVEAL
+    const close = real / VISION_FADE
     const fog = this.vision.mode === 'fog'
     let changed = false
     for (let k = 0; k < layer.explored.length; k++) {
@@ -3639,7 +3651,7 @@ export class Battlefield {
         const now = shown[2 * k + c]!
         const goal = goals[c]!
         if (now === goal) continue
-        const next = now < goal ? Math.min(goal, now + step) : Math.max(goal, now - step)
+        const next = now < goal ? Math.min(goal, now + open) : Math.max(goal, now - close)
         shown[2 * k + c] = next
         data[4 * k + c] = Math.round(next * 255)
         changed = true

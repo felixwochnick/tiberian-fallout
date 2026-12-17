@@ -1,4 +1,4 @@
-import type { Owner } from './players'
+import { LOCAL_PLAYER, type Owner } from './players'
 
 /**
  * How much of the map a player sees, like the skirmish setting „Sicht“:
@@ -128,4 +128,13 @@ export class Vision {
 export function radarShade(vision: Vision, viewer: Owner, x: number, z: number) {
   if (!vision.explored(viewer, x, z)) return 255
   return vision.visible(viewer, x, z) ? 0 : 110
+}
+
+/**
+ * Whether an order to (x, z) keeps out a unit of `owner` that may not go into the shroud
+ * (MoveToShroud=no): only the human player's, where they have not looked; the computer
+ * players and a mission's enemy go where they please, like the original's
+ */
+export function keptOut(vision: Vision, owner: Owner, x: number, z: number) {
+  return owner === LOCAL_PLAYER && !vision.explored(owner, x, z)
 }

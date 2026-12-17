@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { radarShade, Vision } from '../app/lib/game/vision'
+import { keptOut, radarShade, Vision } from '../app/lib/game/vision'
 
 describe('vision', () => {
   it('sees a disc of cells round a sighting', () => {
@@ -84,5 +84,16 @@ describe('vision', () => {
     expect(radarShade(vision, 'player', 10, 10)).toBe(0)
     vision.mode = 'open'
     expect(radarShade(vision, 'player', 5, 5)).toBe(0)
+  })
+
+  it('keeps the human player\'s orders out of the shroud, not the computer players\' or a mission\'s', () => {
+    const vision = new Vision(0, 0, 32, 32, 'fog')
+    vision.see('player', [{ x: 10.5, z: 10.5, radius: 2 }])
+    expect(keptOut(vision, 'player', 25, 25)).toBe(true)
+    expect(keptOut(vision, 'player', 10, 10)).toBe(false)
+    expect(keptOut(vision, 'ai1', 25, 25)).toBe(false)
+    expect(keptOut(vision, 'enemy', 25, 25)).toBe(false)
+    vision.mode = 'open'
+    expect(keptOut(vision, 'player', 25, 25)).toBe(false)
   })
 })

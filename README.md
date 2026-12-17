@@ -214,7 +214,8 @@ liegt, was gerade keiner der eigenen Seite sieht, grau und dunkler da: Boden, B�
 zu sehen, gegnerische Einheiten dort nicht (auch nicht auf dem Radar, ohne Schatten, nicht anklickbar).
 Gegnerische Gebäude, die man gesehen hat, bleiben im Nebel stehen, wie man sie zuletzt sah – auch wenn sie
 inzwischen zerstört sind; das merkt man erst, wenn man wieder hinsieht. Feuer, Rauch, Schüsse und Brandflecken
-sieht man im Nebel nicht. Schleier und Nebel öffnen und schließen sich über eine halbe Sekunde (`FogRate=.5`).
+sieht man im Nebel nicht. Schleier und Nebel öffnen sich rasch und der Nebel zieht sich über eine halbe Sekunde
+zu (`FogRate=.5`). Auch Dropships decken den Boden unter sich auf (`Sight=3`), so sieht man sie einfliegen.
 
 - Gebäude lassen sich nur auf aufgedeckten Feldern platzieren; Einheiten darf man in den Schleier schicken,
   außer den unterirdischen (`MoveToShroud=no`: unterirdischer APC, Devil's Tongue).
